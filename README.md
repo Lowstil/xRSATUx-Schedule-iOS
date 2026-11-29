@@ -2,7 +2,7 @@
 
 > **Современное, быстрое и 100% нативное iOS-приложение для iPhone (iOS 17+)**, созданное специально для студентов и преподавателей **Рыбинского государственного авиационного технического университета имени П. А. Соловьёва (РГАТУ)**.
 
-Приложение построено на чистом стеке Apple (**Swift 5.9+, SwiftUI, CryptoKit, PhotosUI, UserNotifications, ImageRenderer, WidgetKit**) в эстетике **Liquid Glass (версия 3.3.2)** с паритетом функций Android-версии (`Lowstil/xRSATUx-Schedule`) и новой авиационной иконкой РГАТУ в стиле Liquid Glass.
+Приложение построено на чистом стеке Apple (**Swift 5.9+, SwiftUI, CryptoKit, PhotosUI, BackgroundTasks, UserNotifications, ImageRenderer, WidgetKit**) в обновлённой эстетике **Liquid Glass (версия 3.5 — Impeccable Daylight & Midnight Frost)** с паритетом функций Android-версии (`Lowstil/xRSATUx-Schedule`).
 
 ---
 
@@ -17,7 +17,7 @@
 
 ---
 
-## 🚀 Основные возможности (v3.0 – v3.3.2 Liquid Glass)
+## 🚀 Основные возможности (v3.0 – v3.5 Liquid Glass)
 
 ### 1. 🗓 Два семестра («Осень / Весна»), 216-страничный пейджер и авто-переключение
 - **Единый свайп-пейджер на 36 недель (216 страниц):** бесшовное горизонтальное перелистывание по дням осеннего (`0..107`) и весеннего (`108..215`) семестров с ленивой загрузкой, кэшированием по ключу `sem:week` и предзагрузкой соседних недель.
@@ -65,6 +65,13 @@
 - **120 FPS Liquid Glass и оптимизация перерисовок:** статический GPU-растеризованный фон (`AmbientBackdropView`), снижение material/shadow overdraw в прокручиваемых списках (`.ultraThinMaterial` только на плавающем доке и тосте), изолированная перерисовка активного дня и предвычисленные бейджи посещаемости.
 - **1:1 паритет интерфейса с Android:** компактный двухстрочный верхний тулбар, объединённый переключатель недель, чистая вёрстка карточки пары, компактные чипы избранного, разгруженное меню «Ещё» (7 пунктов) и структурированный экран настроек.
 
+### 8. 🎨 Impeccable дизайн, Сетка недели, Досье предмета и Бэкапы (v3.4 – v3.5)
+- **Impeccable Light («Daylight Frost») / Dark («Midnight Frost») и 5 пресетов Liquid Glass:** выбор цветовой палитры (**Стандарт**, **Изумруд**, **Неон**, **Закат**, **Монохром**) в настройках с живой перекраской фона `AmbientBackdropView` и системного акцента.
+- **Режим «Сетка недели» (`WeekGridView`):** компактный обзор всей учебной недели (ПН–СБ × 1–7 пары) с переключением **День / Неделя** в 1 тап, выделением текущей `LIVE`-пары и переходом к дню или досье предмета.
+- **«Досье предмета» (`SubjectHubSheet`):** единая карточка дисциплины по тапу на предмет — прогресс курса за семестр, кольцо посещаемости, преподаватели по типам пар, галерея фото с доски, заметки и CRUD полезных ссылок (СДО, чаты, материалы).
+- **Резервное копирование (`.json`):** полный локальный экспорт и восстановление избранного, заметок с фото, личных событий, отметок Н-ок, перезачётов, ссылок и настроек через `UIDocumentPicker` (`BackupManager`).
+- **Фоновая автосинхронизация (12 ч), GitHub Updater и 3-экранный Онбординг:** фоновое обновление `BGAppRefreshTask` с пушами об изменениях, проверка новых релизов на GitHub (`UpdateAvailableSheet`), приветственное знакомство с выбором группы и настройки уведомлений, а также Quick Actions на иконке приложения.
+
 ---
 
 ## 📂 Структура проекта
@@ -77,62 +84,68 @@ UniSchedule-iOS/
 │   └── ios-build.yml                  # CI/CD сборка и прогон XCTest в GitHub Actions
 ├── UniSchedule/
 │   ├── App/
-│   │   └── UniScheduleApp.swift       # Точка входа @main и выбор темы
+│   │   └── UniScheduleApp.swift       # Точка входа @main, пресет тинта, Quick Actions и онбординг
 │   ├── Models/
 │   │   ├── ScheduleItem.swift         # Модель пары, активность по неделям, статусы, isCustom
 │   │   ├── DaySchedule.swift          # Модели дня и учебной недели
 │   │   ├── Models.swift               # Заметки (с imagePath), переносы, NextLesson, LessonGap, CompareResult
 │   │   ├── CustomEvent.swift          # Модель личного события (дата / еженедельно)
 │   │   ├── BuildingInfo.swift         # Метаданные корпусов РГАТУ и RoomFormatter
+│   │   ├── GlassPreset.swift          # 5 цветовых пресетов Liquid Glass (Daylight & Midnight Frost)
 │   │   └── ScheduleDiff.swift         # Модель изменений расписания и ScheduleDiffComputer
 │   ├── Logic/
 │   │   ├── WeekCalculator.swift       # SemesterType, SemesterManager (30 янв / 25 авг) и WeekCalculator (1..18)
 │   │   ├── HolidayChecker.swift       # Праздники РФ и учебные субботы РГАТУ
 │   │   ├── ScheduleClock.swift        # Таймеры реального времени и этапы 45-5-45
 │   │   ├── ScheduleFilter.swift       # Фильтрация, переносы, личные события, окна и сравнение групп
-│   │   └── AttendanceManager.swift    # Посещаемость по семестрам, бюджет пропусков 20/25/30%
+│   │   ├── AttendanceManager.swift    # Посещаемость по семестрам, бюджет пропусков 20/25/30%
+│   │   └── SubjectHubHelper.swift     # Логика досье предмета (прогресс курса, преподаватели, URL)
 │   ├── Services/
 │   │   ├── NetworkService.swift       # Загрузка таблиц с rsatu.ru + SHA-256 хэширование
 │   │   ├── ScheduleParser.swift       # JSON-парсер и загрузка встроенной базы
 │   │   ├── XLSXReader.swift           # Нативный парсер Excel (.xlsx) через zlib
-│   │   ├── ScheduleRepository.swift   # Пер-семестровое хранилище, дифф, фото заметок, личные события, поиск
+│   │   ├── ScheduleRepository.swift   # Пер-семестровое хранилище, дифф, фото, личные события, ссылки
 │   │   ├── ScheduleExporter.swift     # Экспорт расписания в текст и PNG-карточку Liquid Glass
+│   │   ├── BackupManager.swift        # Экспорт и восстановление резервных копий (.json с фото)
+│   │   ├── AppUpdateManager.swift     # Проверка релизов GitHub, фоновый AutoSyncManager и QuickActionRouter
 │   │   ├── NotificationManager.swift  # Напоминания, дайджест 07:30 и live-уведомления 45-5-45
 │   │   ├── HapticsService.swift       # Тактильный отклик Taptic Engine
 │   │   └── WidgetDataService.swift    # Экспорт данных и предпросмотра «Завтра» для WidgetKit
 │   ├── ViewModels/
-│   │   ├── ScheduleViewModel.swift    # 216-страничный пейджер, кэш недель, навигация к дате, виджет-пейлоад
+│   │   ├── ScheduleViewModel.swift    # 216-страничный пейджер, режим День/Неделя, кэш, навигация к дате
 │   │   ├── SelectionViewModel.swift   # Поиск групп, преподавателей и избранное
-│   │   └── SettingsViewModel.swift    # Семестры Осень/Весна, тема, прозрачность, уведомления и очистка
+│   │   └── SettingsViewModel.swift    # Семестры, пресеты стекла, бэкапы, автосинхронизация и обновления
 │   ├── Views/
-│   │   ├── Main/                      # MainScheduleView (216 стр.), LessonCardView, WeekDayPickerView
+│   │   ├── Main/                      # MainScheduleView (День/Сетка), WeekGridView, LessonCardView, WeekDayPickerView
+│   │   ├── Onboarding/                # OnboardingView (3 экрана) и UpdateAvailableSheet
 │   │   ├── Selection/                 # SelectionView, FavoritesBarView (long-press Сравнить / Удалить)
 │   │   ├── Dialogs/
 │   │   │   ├── Dialogs.swift          # BellScheduleSheet, LessonNoteSheet (с фото), AttendanceStatisticsSheet и др.
-│   │   │   ├── FinderDiffDialogs.swift# RoomTeacherFinderSheet v3.3.1 (1-7 пар, нед./день), ScheduleDiffSheet, ExportScheduleSheet
+│   │   │   ├── FinderDiffDialogs.swift# RoomTeacherFinderSheet, ScheduleDiffSheet, ExportScheduleSheet
+│   │   │   ├── SubjectHubSheet.swift  # Досье предмета (прогресс, преподаватели, фото, ссылки)
 │   │   │   ├── HomeworkHubSheet.swift # Хаб заданий и заметок с переходом к дате в расписании
 │   │   │   ├── CustomEventSheet.swift # Создание личных событий
 │   │   │   ├── CompareScheduleSheet.swift # Сравнение двух групп и поиск общих окон
 │   │   │   └── BuildingInfoSheet.swift# Информация о корпусе РГАТУ и переходы между корпусами
-│   │   ├── Settings/                  # SettingsView (Семестры, Liquid Glass диалог очистки, карточка «О приложении»)
+│   │   ├── Settings/                  # SettingsView (Пресеты, Бэкапы, Семестры, Автосинк, О приложении v3.5)
 │   │   └── Components/
-│   │       ├── Components.swift       # LessonTypeBadge, LiveTimerBadge, SearchBarView
+│   │       ├── Components.swift       # LessonTypeBadge, LiveTimerBadge, LessonSegmentsProgressBar, SearchBarView
 │   │       ├── LiquidGlass.swift      # AmbientBackdropView, CircularProgressRingView, LessonWindowCardView, модификаторы
 │   │       └── FloatingGlassDockView.swift # Плавающий 4-вкладочный док, меню «Ещё» и SemesterToastPill
 │   ├── Utils/
-│   │   ├── Constants.swift            # Звонки (1–7 пар), типы занятий, ключи UserDefaults, метаданные v3.3.2
+│   │   ├── Constants.swift            # Звонки (1–7 пар), типы занятий, ключи UserDefaults, метаданные v3.5
 │   │   ├── DateUtils.swift            # Локализация дат, mondayOfWeek и initialScheduleDate
-│   │   └── Extensions.swift           # Токены цветов Liquid Glass и утилиты View
+│   │   └── Extensions.swift           # Токены цветов Daylight/Midnight Frost и утилиты View
 │   └── Resources/
 │       ├── Assets.xcassets/           # Новая авиационная иконка AppIcon.png (1024x1024 RGB) и цвета
 │       ├── SampleSchedule.json        # Встроенная база расписания (142 группы, 164 преподавателя)
 │       ├── schedule.xlsx              # Исходная таблица расписания РГАТУ
-│       └── Info.plist                 # Конфигурация приложения
+│       └── Info.plist                 # Конфигурация приложения, BGTaskScheduler и Quick Actions
 ├── UniScheduleWidget/                 # Виджет рабочего стола (WidgetKit) с предпросмотром «Завтра»
 │   ├── UniScheduleWidget.swift
 │   └── Info.plist
 └── UniScheduleTests/
-    └── Tests.swift                    # Модульные тесты XCTest (семестры, личные события, корпуса, сравнение, Codable)
+    └── Tests.swift                    # Модульные тесты XCTest (пресеты, досье предмета, бэкап, апдейтер, семестры)
 ```
 
 ---

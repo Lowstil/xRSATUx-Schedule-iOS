@@ -70,6 +70,20 @@ public final class SettingsViewModel: ObservableObject {
         }
     }
 
+    @Published public var glassPreset: GlassPreset {
+        didSet {
+            UserDefaults.standard.set(glassPreset.rawValue, forKey: Constants.prefGlassPreset)
+            HapticsService.shared.selection()
+        }
+    }
+
+    @Published public var autoSyncEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(autoSyncEnabled, forKey: Constants.prefAutoSyncEnabled)
+            AutoSyncManager.shared.scheduleNextSyncIfEnabled()
+        }
+    }
+
     @Published public var liveLessonNotifEnabled: Bool {
         didSet {
             UserDefaults.standard.set(liveLessonNotifEnabled, forKey: Constants.prefLiveLessonNotifEnabled)
@@ -86,6 +100,8 @@ public final class SettingsViewModel: ObservableObject {
 
     @Published public var isRefreshing: Bool = false
     @Published public var cacheStatusMessage: String = ""
+    @Published public var isCheckingUpdate: Bool = false
+    @Published public var updateStatusMessage: String? = nil
 
     private let repository = ScheduleRepository.shared
     private var cancellables = Set<AnyCancellable>()
@@ -103,6 +119,9 @@ public final class SettingsViewModel: ObservableObject {
         let savedMin = UserDefaults.standard.integer(forKey: Constants.prefReminderMinutesBefore)
         self.reminderMinutesBefore = (savedMin > 0) ? savedMin : 15
         self.morningDigestEnabled = UserDefaults.standard.bool(forKey: Constants.prefMorningDigestEnabled)
+        let savedPreset = UserDefaults.standard.string(forKey: Constants.prefGlassPreset)
+        self.glassPreset = GlassPreset.fromId(savedPreset)
+        self.autoSyncEnabled = (UserDefaults.standard.object(forKey: Constants.prefAutoSyncEnabled) as? Bool) ?? true
         self.reducedTransparency = UserDefaults.standard.bool(forKey: Constants.prefReducedTransparency)
         self.liveLessonNotifEnabled = (UserDefaults.standard.object(forKey: Constants.prefLiveLessonNotifEnabled) as? Bool) ?? true
 
@@ -281,6 +300,47 @@ public final class SettingsViewModel: ObservableObject {
         NotificationCenter.default.post(name: NSNotification.Name("SemesterConfigChanged"), object: nil)
         updateCacheStatus()
         HapticsService.shared.notification(.warning)
+    }
+
+    public func checkForUpdatesManually() async -> AppReleaseInfo? {
+        isCheckingUpdate = true
+        updateStatusMessage = nil
+        defer { isCheckingUpdate = false }
+
+        let release = await AppUpdateManager.shared.checkForUpdate(force: true)
+        if let release {
+            updateStatusMessage = "Доступна версия \(release.tagName)"
+            HapticsService.shared.notification(.success)
+        } else {
+            updateStatusMessage = "Установлена актуальная версия v\(Constants.aboutVersion)"
+            HapticsService.shared.selection()
+        }
+        return release
+    }
+
+    public func exportBackup() throws -> BackupDocument {
+        let data = try BackupManager.shared.exportBackupData(repository: repository)
+        return BackupDocument(data: data)
+    }
+
+    public func importBackup(from url: URL) throws -> BackupRestoreReport {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        let data = try Data(contentsOf: url)
+        let report = try BackupManager.shared.importBackupData(data, repository: repository)
+        let savedTheme = UserDefaults.standard.string(forKey: Constants.prefThemeMode) ?? ThemeMode.system.rawValue
+        themeMode = ThemeMode(rawValue: savedTheme) ?? .system
+        glassPreset = GlassPreset.fromId(UserDefaults.standard.string(forKey: Constants.prefGlassPreset))
+        reducedTransparency = UserDefaults.standard.bool(forKey: Constants.prefReducedTransparency)
+        autoSyncEnabled = (UserDefaults.standard.object(forKey: Constants.prefAutoSyncEnabled) as? Bool) ?? true
+        updateCacheStatus()
+        objectWillChange.send()
+        HapticsService.shared.notification(.success)
+        return report
     }
 
     private func handleNotificationSettingsChange() {

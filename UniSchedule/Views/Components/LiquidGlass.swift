@@ -11,50 +11,63 @@ public enum GlassCardState {
 public struct AmbientBackdropView: View {
     public let isLessonActive: Bool
     public let reducedTransparency: Bool
+    public let presetOverride: GlassPreset?
 
+    @AppStorage(Constants.prefGlassPreset) private var savedPresetId = GlassPreset.default.rawValue
     @Environment(\.accessibilityReduceTransparency) private var systemReduceTransparency
     @Environment(\.colorScheme) private var colorScheme
 
-    public init(isLessonActive: Bool = false, reducedTransparency: Bool = false) {
+    public init(
+        isLessonActive: Bool = false,
+        reducedTransparency: Bool = false,
+        preset: GlassPreset? = nil
+    ) {
         self.isLessonActive = isLessonActive
         self.reducedTransparency = reducedTransparency
+        self.presetOverride = preset
     }
 
     private var effectiveReduced: Bool {
         reducedTransparency || systemReduceTransparency
     }
 
+    private var activePalette: GlassPreset.Palette {
+        let preset = presetOverride ?? GlassPreset.fromId(savedPresetId)
+        return preset.palette(for: colorScheme)
+    }
+
     public var body: some View {
-        ZStack {
+        let palette = activePalette
+        return ZStack {
             // Static GPU-rasterized multi-blob gradient + soft specular sheen (120 FPS)
             ZStack {
-                Color.uniBackdropBase
+                palette.base
 
                 RadialGradient(
-                    colors: [Color.uniBackdropBlob1.opacity(effectiveReduced ? 0.55 : 0.72), Color.clear],
-                    center: UnitPoint(x: 0.18, y: 0.16),
+                    colors: [palette.blob1.opacity(effectiveReduced ? 0.55 : 0.85), Color.clear],
+                    center: UnitPoint(x: 0.16, y: 0.14),
                     startRadius: 10,
-                    endRadius: 340
+                    endRadius: 360
                 )
 
                 RadialGradient(
-                    colors: [Color.uniBackdropBlob2.opacity(effectiveReduced ? 0.45 : 0.60), Color.clear],
+                    colors: [palette.blob2.opacity(effectiveReduced ? 0.45 : 0.78), Color.clear],
                     center: UnitPoint(x: 0.86, y: 0.44),
                     startRadius: 10,
-                    endRadius: 330
+                    endRadius: 350
                 )
 
                 RadialGradient(
-                    colors: [Color.uniBackdropBlob3.opacity(effectiveReduced ? 0.35 : 0.48), Color.clear],
-                    center: UnitPoint(x: 0.35, y: 0.85),
+                    colors: [palette.blob3.opacity(effectiveReduced ? 0.35 : 0.72), Color.clear],
+                    center: UnitPoint(x: 0.34, y: 0.86),
                     startRadius: 10,
-                    endRadius: 350
+                    endRadius: 370
                 )
 
                 if !effectiveReduced {
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(colorScheme == .dark ? 0.045 : 0.20),
+                            Color.white.opacity(colorScheme == .dark ? 0.045 : 0.24),
                             Color.clear
                         ],
                         startPoint: .topLeading,
@@ -64,10 +77,10 @@ public struct AmbientBackdropView: View {
             }
             .drawingGroup(opaque: true)
 
-            // Smooth warm emerald-amber aura when a lesson is active
+            // Smooth warm aura when a lesson is active
             RadialGradient(
                 colors: [
-                    Color.uniBackdropBlobWarm.opacity(isLessonActive ? 0.85 : 0.0),
+                    palette.warm.opacity(isLessonActive ? 0.85 : 0.0),
                     Color.uniWindowAmber.opacity(isLessonActive ? (colorScheme == .dark ? 0.14 : 0.10) : 0.0),
                     Color.clear
                 ],

@@ -13,6 +13,7 @@ public struct LessonCardView: View {
     public let onToggleSkipped: () -> Void
     public let onTapTeacher: (String) -> Void
     public let onTapRoom: (String) -> Void
+    public let onTapSubject: (String) -> Void
     public let onDeleteCustom: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -31,6 +32,7 @@ public struct LessonCardView: View {
         onToggleSkipped: @escaping () -> Void,
         onTapTeacher: @escaping (String) -> Void = { _ in },
         onTapRoom: @escaping (String) -> Void = { _ in },
+        onTapSubject: @escaping (String) -> Void = { _ in },
         onDeleteCustom: @escaping () -> Void = {}
     ) {
         self.item = item
@@ -45,6 +47,7 @@ public struct LessonCardView: View {
         self.onToggleSkipped = onToggleSkipped
         self.onTapTeacher = onTapTeacher
         self.onTapRoom = onTapRoom
+        self.onTapSubject = onTapSubject
         self.onDeleteCustom = onDeleteCustom
     }
 
@@ -149,11 +152,26 @@ public struct LessonCardView: View {
                     nextStateRow(clockState: cs)
                 }
 
-                Text(item.subjectName)
-                    .font(.system(size: 15.5, weight: .semibold))
-                    .foregroundColor(isInactive ? .secondary : .primary)
-                    .strikethrough(isInactive)
-                    .fixedSize(horizontal: false, vertical: true)
+                if item.isCustom {
+                    Text(item.subjectName)
+                        .font(.system(size: 15.5, weight: .semibold))
+                        .foregroundColor(isInactive ? .secondary : .primary)
+                        .strikethrough(isInactive)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Button(action: {
+                        HapticsService.shared.selection()
+                        onTapSubject(item.subjectName)
+                    }) {
+                        Text(item.subjectName)
+                            .font(.system(size: 15.5, weight: .semibold))
+                            .foregroundColor(isInactive ? .secondary : .primary)
+                            .strikethrough(isInactive)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .buttonStyle(.plain)
+                }
 
                 compactInfoRow
 

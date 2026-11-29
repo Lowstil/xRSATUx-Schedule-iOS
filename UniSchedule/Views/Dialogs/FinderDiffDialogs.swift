@@ -83,11 +83,15 @@ public struct RoomTeacherFinderSheet: View {
 
         if let building = trimmedBuilding, !building.isEmpty {
             _selectedTab = State(initialValue: .freeRooms)
-            let matchedOption = Self.buildingOptions.first { opt in
-                guard let f = opt.filter else { return false }
-                return f.caseInsensitiveCompare(building) == .orderedSame
+            if building.caseInsensitiveCompare("Все") == .orderedSame {
+                _selectedBuildingFilter = State(initialValue: nil)
+            } else {
+                let matchedOption = Self.buildingOptions.first { opt in
+                    guard let f = opt.filter else { return false }
+                    return f.caseInsensitiveCompare(building) == .orderedSame
+                }
+                _selectedBuildingFilter = State(initialValue: matchedOption?.filter ?? building)
             }
-            _selectedBuildingFilter = State(initialValue: matchedOption?.filter ?? building)
             _selectedTeacher = State(initialValue: nil)
         } else if !trimmedTeacher.isEmpty {
             _selectedTab = State(initialValue: .teacher)
