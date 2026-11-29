@@ -28,19 +28,24 @@ private struct CompareTarget: Identifiable {
     let secondGroup: String?
 }
 
+private struct SubjectHubTarget: Identifiable {
+    let id = UUID()
+    let subjectName: String
+}
+
 private enum MoreAction {
     case customEvent
     case compare
     case homework
     case bells
     case diff
-    case export
     case settings
 }
 
 public struct MainScheduleView: View {
     @StateObject private var viewModel = ScheduleViewModel()
     @ObservedObject private var repository = ScheduleRepository.shared
+    @ObservedObject private var quickActionRouter = QuickActionRouter.shared
     @AppStorage(Constants.prefReducedTransparency) private var reducedTransparency = false
 
     @State private var pagedIndex: Int? = 0
@@ -55,7 +60,6 @@ public struct MainScheduleView: View {
     @State private var showingBellSheet = false
     @State private var showingAttendanceStatsSheet = false
     @State private var showingSettingsSheet = false
-    @State private var showingExportSheet = false
     @State private var showingManualDiffSheet = false
     @State private var showingNoDiffAlert = false
     @State private var showingTeacherAttendanceAlert = false
@@ -68,6 +72,7 @@ public struct MainScheduleView: View {
 
     @State private var activeNoteTarget: NoteTarget? = nil
     @State private var attendanceTarget: AttendanceTarget? = nil
+    @State private var subjectHubTarget: SubjectHubTarget? = nil
 
     public init() {}
 
@@ -92,7 +97,7 @@ public struct MainScheduleView: View {
                 )
 
                 VStack(spacing: 6) {
-                    // Simplified top bar: selector capsule on left + clickable Today pill on right
+                    // Android 1:1 top bar: two-line target capsule on left + Today pill on right
                     topBar
 
                     // Updating / Error Banner
@@ -156,25 +161,53 @@ public struct MainScheduleView: View {
                         isEven: viewModel.weekCalculator(for: viewModel.activeSemester).isEvenWeek(viewModel.selectedWeekNumber),
                         selectedDayOfWeek: viewModel.selectedDayOfWeek,
                         days: daysForWeek(semester: viewModel.activeSemester, week: viewModel.selectedWeekNumber),
+                        showDaysStrip: viewModel.viewMode == .day,
                         onPreviousWeek: viewModel.previousWeek,
                         onNextWeek: viewModel.nextWeek,
                         onResetWeek: viewModel.resetToCurrentWeekAndDay,
                         onSelectDay: viewModel.selectDay
                     )
 
-                    // Unified 216-page lazy horizontal pager (0..<108 fall, 108..<216 spring)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(spacing: 0) {
-                            ForEach(0..<ScheduleViewModel.totalPages, id: \.self) { pageIdx in
-                                pagerPage(for: pageIdx)
-                                    .id(pageIdx)
-                                    .containerRelativeFrame(.horizontal)
+                    if viewModel.viewMode == .week {
+                        if !viewModel.isSemesterPublished(viewModel.activeSemester) {
+                            ScrollView {
+                                UnpublishedSemesterCardView(semester: viewModel.activeSemester) {
+                                    Task { await viewModel.refresh() }
+                                }
+                                .padding()
                             }
+                        } else if let week = viewModel.weekSchedule(for: viewModel.activeSemester, week: viewModel.selectedWeekNumber) {
+                            WeekGridView(
+                                weekSchedule: week,
+                                activeSemester: viewModel.activeSemester,
+                                clockState: viewModel.clockState,
+                                notesByKey: weekNotesSnapshot(),
+                                onSelectDay: { dow in
+                                    viewModel.selectDay(dow)
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        viewModel.viewMode = .day
+                                    }
+                                },
+                                onOpenSubject: { subject in
+                                    subjectHubTarget = SubjectHubTarget(subjectName: subject)
+                                }
+                            )
                         }
-                        .scrollTargetLayout()
+                    } else {
+                        // Unified 216-page lazy horizontal pager (0..<108 fall, 108..<216 spring)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(spacing: 0) {
+                                ForEach(0..<ScheduleViewModel.totalPages, id: \.self) { pageIdx in
+                                    pagerPage(for: pageIdx)
+                                        .id(pageIdx)
+                                        .containerRelativeFrame(.horizontal)
+                                }
+                            }
+                            .scrollTargetLayout()
+                        }
+                        .scrollTargetBehavior(.paging)
+                        .scrollPosition(id: $pagedIndex)
                     }
-                    .scrollTargetBehavior(.paging)
-                    .scrollPosition(id: $pagedIndex)
                 }
 
                 // Top floating semester toast
@@ -213,7 +246,13 @@ public struct MainScheduleView: View {
             .onAppear {
                 pagedIndex = viewModel.currentPageIndex
                 let (sem, wk, _) = viewModel.semesterAndWeekAndDay(forPage: viewModel.currentPageIndex)
-                viewModel.ensureWeekLoaded(semester: sem, week: wk)
+                DispatchQueue.main.async {
+                    viewModel.preloadNeighborsIfNeeded(semester: sem, week: wk)
+                }
+                consumeQuickAction(quickActionRouter.pendingAction)
+            }
+            .onChange(of: quickActionRouter.pendingAction) { _, action in
+                consumeQuickAction(action)
             }
             .onChange(of: viewModel.currentPageIndex) { _, newPage in
                 if pagedIndex != newPage {
@@ -257,7 +296,6 @@ public struct MainScheduleView: View {
                     onHomeworkHub: { pendingMoreAction = .homework },
                     onBellSchedule: { pendingMoreAction = .bells },
                     onScheduleDiff: { pendingMoreAction = .diff },
-                    onExportSchedule: { pendingMoreAction = .export },
                     onRefreshSchedule: {
                         Task { await viewModel.refresh() }
                     },
@@ -290,8 +328,33 @@ public struct MainScheduleView: View {
             .sheet(isPresented: $showingAttendanceStatsSheet) {
                 AttendanceStatisticsSheet(
                     groupName: viewModel.selectedName,
-                    semester: viewModel.activeSemester
+                    semester: viewModel.activeSemester,
+                    onOpenSubject: { subject in
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            subjectHubTarget = SubjectHubTarget(subjectName: subject)
+                        }
+                    }
                 )
+            }
+            .sheet(item: $subjectHubTarget) { target in
+                SubjectHubSheet(
+                    subjectName: target.subjectName,
+                    targetName: viewModel.selectedName,
+                    isGroup: viewModel.isGroup,
+                    semester: viewModel.activeSemester,
+                    weekCalculator: viewModel.weekCalculator(for: viewModel.activeSemester),
+                    onSelectTeacher: { teacher in
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            finderTarget = FinderTarget(teacher: teacher, buildingFilter: nil)
+                        }
+                    },
+                    onNavigateToDate: { date in
+                        viewModel.navigateToDate(date)
+                    }
+                )
+            }
+            .sheet(item: $viewModel.availableUpdate) { release in
+                UpdateAvailableSheet(release: release)
             }
             .sheet(isPresented: $showingSettingsSheet) {
                 SettingsView()
@@ -319,14 +382,6 @@ public struct MainScheduleView: View {
                     initialSemester: viewModel.activeSemester,
                     initialTeacher: target.teacher,
                     initialBuildingFilter: target.buildingFilter
-                )
-            }
-            .sheet(isPresented: $showingExportSheet) {
-                ExportScheduleSheet(
-                    daySchedule: viewModel.currentDaySchedule,
-                    weekSchedule: viewModel.weekSchedule,
-                    targetName: viewModel.selectedName,
-                    isGroup: viewModel.isGroup
                 )
             }
             .sheet(
@@ -380,41 +435,50 @@ public struct MainScheduleView: View {
                 HapticsService.shared.selection()
                 showingSelectionSheet = true
             }) {
-                HStack(spacing: 7) {
-                    Image(systemName: viewModel.isGroup ? "person.2.fill" : "person.fill")
-                        .font(.caption.bold())
-                        .foregroundColor(.accentColor)
-
+                VStack(alignment: .leading, spacing: 1) {
                     Text(viewModel.selectedName.isEmpty ? "Выбрать" : viewModel.selectedName)
-                        .font(.subheadline.bold())
+                        .font(.system(size: 17, weight: .bold))
                         .foregroundColor(.primary)
                         .lineLimit(1)
 
-                    Image(systemName: "chevron.down")
-                        .font(.caption2.bold())
+                    Text(viewModel.isGroup ? "Учебная группа" : "Преподаватель")
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.secondary)
+                        .lineLimit(1)
                 }
-                .padding(.horizontal, 13)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
                 .liquidGlassCapsule(reducedTransparency: reducedTransparency)
             }
             .buttonStyle(.plain)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
+
+            Button(action: {
+                HapticsService.shared.selection()
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    viewModel.viewMode = (viewModel.viewMode == .day) ? .week : .day
+                }
+            }) {
+                Image(systemName: viewModel.viewMode == .day ? "rectangle.split.3x3" : "list.bullet.rectangle")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(.primary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .liquidGlassCapsule(reducedTransparency: reducedTransparency)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(viewModel.viewMode == .day ? "Сетка недели" : "Список дня")
 
             Button(action: {
                 viewModel.jumpToToday()
             }) {
-                HStack(spacing: 6) {
-                    Image(systemName: "calendar")
-                        .font(.caption.bold())
-                    Text(todayPillTitle)
-                        .font(.caption.bold().monospacedDigit())
-                }
-                .foregroundColor(.uniNextSky)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .liquidGlassCapsule(tint: .uniNextSky, reducedTransparency: reducedTransparency)
+                Text(todayPillTitle)
+                    .font(.caption.bold().monospacedDigit())
+                    .foregroundColor(.uniNextSky)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .liquidGlassCapsule(tint: .uniNextSky, reducedTransparency: reducedTransparency)
             }
             .buttonStyle(.plain)
         }
@@ -443,8 +507,6 @@ public struct MainScheduleView: View {
             } else {
                 showingNoDiffAlert = true
             }
-        case .export:
-            showingExportSheet = true
         case .settings:
             showingSettingsSheet = true
         }
@@ -461,6 +523,36 @@ public struct MainScheduleView: View {
             let date = DateUtils.dateForDayInWeek(monday: monday, dayOfWeek: dow)
             return DaySchedule(dayOfWeek: dow, date: date, lessons: [])
         }
+    }
+
+    private func weekNotesSnapshot() -> [String: LessonNote] {
+        var snapshot: [String: LessonNote] = [:]
+        for note in repository.notes {
+            snapshot["\(note.dateString)#\(note.lessonNumber)#\(note.subjectName)"] = note
+        }
+        return snapshot
+    }
+
+    private func consumeQuickAction(_ action: QuickActionType?) {
+        guard let action else { return }
+        quickActionRouter.pendingAction = nil
+        switch action {
+        case .rooms:
+            finderTarget = FinderTarget(teacher: nil, buildingFilter: "Все")
+        case .teacher:
+            finderTarget = FinderTarget(teacher: nil, buildingFilter: nil)
+        case .homework:
+            showingHomeworkHubSheet = true
+        }
+    }
+
+    private func notesSnapshot(for date: Date) -> [String: LessonNote] {
+        let dateStr = DateUtils.isoDateFormatter.string(from: date)
+        var snapshot: [String: LessonNote] = [:]
+        for note in repository.notes where note.dateString == dateStr {
+            snapshot["\(note.lessonNumber)#\(note.subjectName)"] = note
+        }
+        return snapshot
     }
 
     @ViewBuilder
@@ -483,7 +575,46 @@ public struct MainScheduleView: View {
                     await viewModel.refresh()
                 }
             } else if let day = viewModel.weekSchedule(for: sem, week: wk)?.days.first(where: { $0.dayOfWeek == dow }) {
-                dayPage(for: day)
+                let isToday = Calendar.current.isDateInToday(day.date)
+                let isEmpty = day.isDayOff || day.lessons.isEmpty
+
+                DayPageContentView(
+                    day: day,
+                    entries: isEmpty ? [] : viewModel.entries(for: day),
+                    clockState: isToday ? viewModel.clockState : nil,
+                    isGroupView: viewModel.isGroup,
+                    warningsBySubject: viewModel.warningsBySubject,
+                    notesSnapshot: notesSnapshot(for: day.date),
+                    nextUpcomingLesson: isEmpty ? viewModel.nextUpcomingLesson : nil,
+                    reducedTransparency: reducedTransparency,
+                    onRefresh: { await viewModel.refresh() },
+                    onOpenNote: { item in
+                        activeNoteTarget = NoteTarget(item: item, date: day.date)
+                    },
+                    onOpenAttendance: { item in
+                        attendanceTarget = AttendanceTarget(item: item, date: day.date)
+                    },
+                    onToggleSkipped: { item in
+                        if item.isSkipped {
+                            viewModel.clearLessonAttendance(item: item, date: day.date)
+                        } else {
+                            viewModel.markLessonSkipped(item: item, date: day.date)
+                        }
+                    },
+                    onTapTeacher: { teacher in
+                        finderTarget = FinderTarget(teacher: teacher, buildingFilter: nil)
+                    },
+                    onTapRoom: { room in
+                        buildingTarget = BuildingTarget(rawRoom: room)
+                    },
+                    onTapSubject: { subject in
+                        subjectHubTarget = SubjectHubTarget(subjectName: subject)
+                    },
+                    onDeleteCustom: { customId in
+                        viewModel.deleteCustomEvent(id: customId)
+                    }
+                )
+                .equatable()
             } else {
                 VStack {
                     Spacer()
@@ -495,37 +626,48 @@ public struct MainScheduleView: View {
             }
         }
         .onAppear {
-            viewModel.ensureWeekLoaded(semester: sem, week: wk)
+            DispatchQueue.main.async {
+                viewModel.preloadNeighborsIfNeeded(semester: sem, week: wk)
+            }
         }
     }
+}
 
-    @ViewBuilder
-    private func dayPage(for day: DaySchedule) -> some View {
+// MARK: - Equatable Day Page Content (prevents non-today re-renders on clock ticks)
+
+private struct DayPageContentView: View, Equatable {
+    let day: DaySchedule
+    let entries: [DayScheduleEntry]
+    let clockState: ScheduleClockState?
+    let isGroupView: Bool
+    let warningsBySubject: [String: String]
+    let notesSnapshot: [String: LessonNote]
+    let nextUpcomingLesson: NextLesson?
+    let reducedTransparency: Bool
+
+    let onRefresh: () async -> Void
+    let onOpenNote: (ScheduleItem) -> Void
+    let onOpenAttendance: (ScheduleItem) -> Void
+    let onToggleSkipped: (ScheduleItem) -> Void
+    let onTapTeacher: (String) -> Void
+    let onTapRoom: (String) -> Void
+    let onTapSubject: (String) -> Void
+    let onDeleteCustom: (UUID) -> Void
+
+    static func == (lhs: DayPageContentView, rhs: DayPageContentView) -> Bool {
+        lhs.day == rhs.day &&
+        lhs.entries == rhs.entries &&
+        lhs.clockState == rhs.clockState &&
+        lhs.isGroupView == rhs.isGroupView &&
+        lhs.warningsBySubject == rhs.warningsBySubject &&
+        lhs.notesSnapshot == rhs.notesSnapshot &&
+        lhs.nextUpcomingLesson == rhs.nextUpcomingLesson &&
+        lhs.reducedTransparency == rhs.reducedTransparency
+    }
+
+    var body: some View {
         ScrollView {
-            LazyVStack(spacing: 12) {
-                // Relative day & full date header
-                HStack {
-                    if let rel = day.relativeLabel {
-                        let badgeColor: Color = rel == "Сегодня"
-                            ? .uniNextSky
-                            : (rel == "Завтра" ? .uniWindowAmber : .uniPurple)
-                        Text(rel)
-                            .font(.subheadline.bold())
-                            .foregroundColor(badgeColor)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 4)
-                            .liquidGlassCapsule(tint: badgeColor, reducedTransparency: reducedTransparency)
-                    }
-
-                    Spacer()
-
-                    Text("\(day.dayNameFull), \(DateUtils.formatDisplayDate(day.date))")
-                        .font(.caption.weight(.medium))
-                        .foregroundColor(.secondary)
-                }
-                .padding(.horizontal)
-                .padding(.top, 8)
-
+            LazyVStack(spacing: 10) {
                 if day.isDayOff {
                     emptyDayView(
                         icon: "sun.max.fill",
@@ -541,48 +683,34 @@ public struct MainScheduleView: View {
                         subtitle: "Можно заняться своими проектами"
                     )
                 } else {
-                    ForEach(viewModel.entries(for: day)) { entry in
+                    ForEach(entries) { entry in
                         switch entry {
                         case .gap(let gap):
                             LessonWindowCardView(gap: gap, reducedTransparency: reducedTransparency)
                                 .padding(.horizontal)
+
                         case .lesson(let item):
-                            let note = repository.getNote(
-                                dateString: DateUtils.isoDateFormatter.string(from: day.date),
-                                lessonNumber: item.lessonNumber,
-                                subject: item.subjectName
-                            )
-                            let warning = viewModel.getWarningForSubject(item.subjectName)
+                            let note = notesSnapshot["\(item.lessonNumber)#\(item.subjectName)"]
+                            let warning = warningsBySubject[item.subjectName]
+                                ?? warningsBySubject[item.subjectName.trimmingCharacters(in: .whitespacesAndNewlines)]
 
                             LessonCardView(
                                 item: item,
-                                clockState: viewModel.clockState,
-                                isGroupView: viewModel.isGroup,
+                                clockState: clockState,
+                                isGroupView: isGroupView,
                                 date: day.date,
                                 note: note,
                                 warningText: warning,
-                                onOpenNote: {
-                                    activeNoteTarget = NoteTarget(item: item, date: day.date)
-                                },
-                                onOpenAttendance: {
-                                    attendanceTarget = AttendanceTarget(item: item, date: day.date)
-                                },
-                                onToggleSkipped: {
-                                    if item.isSkipped {
-                                        viewModel.clearLessonAttendance(item: item, date: day.date)
-                                    } else {
-                                        viewModel.markLessonSkipped(item: item, date: day.date)
-                                    }
-                                },
-                                onTapTeacher: { teacher in
-                                    finderTarget = FinderTarget(teacher: teacher, buildingFilter: nil)
-                                },
-                                onTapRoom: { room in
-                                    buildingTarget = BuildingTarget(rawRoom: room)
-                                },
+                                reducedTransparency: reducedTransparency,
+                                onOpenNote: { onOpenNote(item) },
+                                onOpenAttendance: { onOpenAttendance(item) },
+                                onToggleSkipped: { onToggleSkipped(item) },
+                                onTapTeacher: onTapTeacher,
+                                onTapRoom: onTapRoom,
+                                onTapSubject: onTapSubject,
                                 onDeleteCustom: {
                                     if let customId = item.customEventId {
-                                        viewModel.deleteCustomEvent(id: customId)
+                                        onDeleteCustom(customId)
                                     }
                                 }
                             )
@@ -591,10 +719,11 @@ public struct MainScheduleView: View {
                     }
                 }
             }
+            .padding(.top, 6)
             .padding(.bottom, 96)
         }
         .refreshable {
-            await viewModel.refresh()
+            await onRefresh()
         }
     }
 
@@ -620,11 +749,10 @@ public struct MainScheduleView: View {
             .padding(.horizontal, 16)
             .liquidGlassCard(cornerRadius: 18, state: .normal, reducedTransparency: reducedTransparency)
 
-            if let next = viewModel.nextUpcomingLesson {
+            if let next = nextUpcomingLesson {
                 NextLessonCardView(nextLesson: next)
             }
         }
         .padding(.horizontal)
-        .padding(.top, 4)
     }
 }

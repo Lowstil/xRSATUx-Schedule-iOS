@@ -45,101 +45,127 @@ extension Color {
     static let uniTomorrowBadge = Color.orange
     static let uniFutureBadge = Color.purple
     
-    // Liquid Glass accent tokens (Android 3.0 parity)
-    static let uniLiveEmerald = Color(hex: "#10B981")
+    // Impeccable Liquid Glass accent & semantic tokens (Daylight Frost Light / Midnight Frost Dark)
+    static let uniLiveEmerald = Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 0.204, green: 0.827, blue: 0.600, alpha: 1.0) // #34D399
+            : UIColor(red: 0.016, green: 0.471, blue: 0.341, alpha: 1.0) // #047857
+    })
     static let uniLiveDarkInk = Color(hex: "#0B1220")
-    static let uniNextSky = Color(hex: "#38BDF8")
-    static let uniWindowAmber = Color(hex: "#F59E0B")
-    static let uniAmber = Color(hex: "#F59E0B")
-    static let uniPurple = Color(hex: "#8B5CF6")
-    static let uniCustomPurple = Color(UIColor { trait in
+    static let uniNextSky = Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 0.424, green: 0.549, blue: 1.000, alpha: 1.0) // #6C8CFF
+            : UIColor(red: 0.169, green: 0.314, blue: 0.847, alpha: 1.0) // #2B50D8
+    })
+    static let uniWindowAmber = Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 0.984, green: 0.749, blue: 0.141, alpha: 1.0) // #FBBF24
+            : UIColor(red: 0.706, green: 0.325, blue: 0.035, alpha: 1.0) // #B45309
+    })
+    static let uniAmber = uniWindowAmber
+    static let uniPurple = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
             ? UIColor(red: 0.655, green: 0.545, blue: 0.980, alpha: 1.0) // #A78BFA
-            : UIColor(red: 0.486, green: 0.227, blue: 0.929, alpha: 1.0) // #7C3AED
+            : UIColor(red: 0.427, green: 0.157, blue: 0.851, alpha: 1.0) // #6D28D9
     })
-    static let uniRose = Color(hex: "#F43F5E")
-    
-    // Adaptive Liquid Glass surface & stroke tokens
+    static let uniCustomPurple = uniPurple
+    static let uniRose = Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 0.973, green: 0.443, blue: 0.443, alpha: 1.0) // #F87171
+            : UIColor(red: 0.784, green: 0.118, blue: 0.118, alpha: 1.0) // #C81E1E
+    })
+    static let uniTextPrimary = Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 0.957, green: 0.969, blue: 0.992, alpha: 1.0) // #F4F7FD
+            : UIColor(red: 0.059, green: 0.090, blue: 0.165, alpha: 1.0) // #0F172A
+    })
+    static let uniTextSecondary = Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 0.631, green: 0.682, blue: 0.784, alpha: 1.0) // #A1AEC8
+            : UIColor(red: 0.278, green: 0.333, blue: 0.412, alpha: 1.0) // #475569
+    })
+
+    // Adaptive Liquid Glass surface & stroke tokens (Daylight Frost / Midnight Frost)
     static let uniGlassSurface = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.11, green: 0.15, blue: 0.25, alpha: 0.56)
-            : UIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.62)
+            ? UIColor(red: 0.086, green: 0.118, blue: 0.188, alpha: 0.62) // #9E161E30
+            : UIColor(red: 1.000, green: 1.000, blue: 1.000, alpha: 0.85) // #D9FFFFFF
     })
-    
+
     static let uniGlassSurfaceStrong = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.12, green: 0.16, blue: 0.28, alpha: 0.78)
-            : UIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.84)
+            ? UIColor(red: 0.106, green: 0.145, blue: 0.231, alpha: 0.82) // #D11B253B
+            : UIColor(red: 1.000, green: 1.000, blue: 1.000, alpha: 0.93) // #EDFFFFFF
     })
-    
+
     static let uniGlassSurfaceFallback = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.10, green: 0.13, blue: 0.20, alpha: 0.96)
-            : UIColor(red: 0.96, green: 0.97, blue: 1.0, alpha: 0.96)
+            ? UIColor(red: 0.086, green: 0.118, blue: 0.188, alpha: 0.94) // #F0161E30
+            : UIColor(red: 0.980, green: 0.988, blue: 1.000, alpha: 0.98) // #FAFFFFFF
     })
-    
+
     static let uniGlassCapsule = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.16, green: 0.21, blue: 0.34, alpha: 0.64)
-            : UIColor(red: 0.95, green: 0.97, blue: 1.0, alpha: 0.74)
+            ? UIColor(red: 0.122, green: 0.161, blue: 0.251, alpha: 0.73) // #BA1F2940
+            : UIColor(red: 1.000, green: 1.000, blue: 1.000, alpha: 0.90) // #E5FFFFFF
     })
-    
+
     static let uniGlassStrokeStart = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(white: 1.0, alpha: 0.34)
-            : UIColor(white: 1.0, alpha: 0.90)
+            ? UIColor(white: 1.0, alpha: 0.35) // #59FFFFFF
+            : UIColor(white: 1.0, alpha: 0.92) // #EBFFFFFF
     })
-    
+
     static let uniGlassStrokeMid = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(white: 1.0, alpha: 0.12)
-            : UIColor(red: 0.76, green: 0.84, blue: 0.96, alpha: 0.45)
+            ? UIColor(white: 1.0, alpha: 0.10) // #18FFFFFF
+            : UIColor(red: 0.796, green: 0.835, blue: 0.882, alpha: 0.32) // #52CBD5E1
     })
-    
+
     static let uniGlassStrokeEnd = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.45, green: 0.62, blue: 0.95, alpha: 0.22)
-            : UIColor(red: 0.68, green: 0.78, blue: 0.94, alpha: 0.38)
+            ? UIColor(white: 1.0, alpha: 0.18) // #2EFFFFFF
+            : UIColor(red: 0.580, green: 0.639, blue: 0.722, alpha: 0.38) // #6194A3B8
     })
-    
-    // Adaptive Liquid Glass backdrop tokens
+
+    // Adaptive Liquid Glass backdrop tokens (fallback when preset is Default)
     static let uniBackdropBase = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.04, green: 0.06, blue: 0.12, alpha: 1.0)
-            : UIColor(red: 0.93, green: 0.96, blue: 1.0, alpha: 1.0)
+            ? UIColor(red: 0.039, green: 0.059, blue: 0.110, alpha: 1.0) // #0A0F1C
+            : UIColor(red: 0.933, green: 0.953, blue: 0.980, alpha: 1.0) // #EEF3FA
     })
-    
+
     static let uniBackdropBlob1 = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.14, green: 0.25, blue: 0.56, alpha: 0.52)
-            : UIColor(red: 0.62, green: 0.78, blue: 1.0, alpha: 0.42)
+            ? UIColor(red: 0.114, green: 0.173, blue: 0.361, alpha: 0.75) // #1D2C5C
+            : UIColor(red: 0.831, green: 0.898, blue: 0.988, alpha: 0.85) // #D4E5FC
     })
-    
+
     static let uniBackdropBlob2 = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.26, green: 0.18, blue: 0.54, alpha: 0.44)
-            : UIColor(red: 0.76, green: 0.70, blue: 1.0, alpha: 0.34)
+            ? UIColor(red: 0.169, green: 0.106, blue: 0.310, alpha: 0.72) // #2B1B4F
+            : UIColor(red: 0.898, green: 0.863, blue: 0.976, alpha: 0.80) // #E5DCF9
     })
-    
+
     static let uniBackdropBlob3 = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.08, green: 0.36, blue: 0.50, alpha: 0.40)
-            : UIColor(red: 0.56, green: 0.88, blue: 0.96, alpha: 0.36)
+            ? UIColor(red: 0.059, green: 0.231, blue: 0.302, alpha: 0.68) // #0F3B4D
+            : UIColor(red: 0.788, green: 0.933, blue: 0.949, alpha: 0.78) // #C9EEF2
     })
-    
+
     static let uniBackdropBlobWarm = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.06, green: 0.45, blue: 0.34, alpha: 0.42)
-            : UIColor(red: 0.52, green: 0.90, blue: 0.74, alpha: 0.32)
+            ? UIColor(red: 0.247, green: 0.145, blue: 0.098, alpha: 0.72) // #3F2519
+            : UIColor(red: 0.969, green: 0.894, blue: 0.816, alpha: 0.75) // #F7E4D0
     })
-    
+
     // Lesson types colors
-    static let typeLecture = Color.blue
-    static let typePractice = Color.orange
-    static let typeLab = Color.purple
+    static let typeLecture = Color.uniNextSky
+    static let typePractice = Color.uniLiveEmerald
+    static let typeLab = Color.uniWindowAmber
     static let typeOnline = Color.teal
-    static let typeExam = Color.red
-    
+    static let typeExam = Color.uniRose
+
     static func lessonTypeColor(for type: String) -> Color {
         UniSchedule.lessonTypeColor(for: type)
     }
@@ -148,17 +174,15 @@ extension Color {
 public func lessonTypeColor(for type: String) -> Color {
     switch type {
     case Constants.lessonTypeLecture, Constants.lessonTypeOnlineLecture:
-        return Color(hex: "#3B82F6")
-    case Constants.lessonTypePractice:
-        return .uniPurple
-    case Constants.lessonTypeOnlinePractice:
+        return .uniNextSky
+    case Constants.lessonTypePractice, Constants.lessonTypeOnlinePractice:
         return .uniLiveEmerald
     case Constants.lessonTypeLab:
-        return .uniAmber
+        return .uniWindowAmber
     case Constants.lessonTypeExam:
         return .uniRose
     default:
-        return .secondary
+        return .uniTextSecondary
     }
 }
 

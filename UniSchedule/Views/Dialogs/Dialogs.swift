@@ -706,6 +706,7 @@ public struct AttendanceStatisticsSheet: View {
 
     public let groupName: String
     public let semester: SemesterType
+    public let onOpenSubject: ((String) -> Void)?
 
     @State private var report = AttendanceManager.AttendanceReport(
         overall: AttendanceManager.OverallAttendance(),
@@ -715,9 +716,14 @@ public struct AttendanceStatisticsSheet: View {
 
     private let repository = ScheduleRepository.shared
 
-    public init(groupName: String, semester: SemesterType = .fall) {
+    public init(
+        groupName: String,
+        semester: SemesterType = .fall,
+        onOpenSubject: ((String) -> Void)? = nil
+    ) {
         self.groupName = groupName
         self.semester = semester
+        self.onOpenSubject = onOpenSubject
     }
 
     public var body: some View {
@@ -774,6 +780,11 @@ public struct AttendanceStatisticsSheet: View {
                                         subject: sa,
                                         limitPercent: skipLimitPercent,
                                         reducedTransparency: reducedTransparency,
+                                        onTapSubject: onOpenSubject != nil ? {
+                                            let sub = sa.subjectName
+                                            dismiss()
+                                            onOpenSubject?(sub)
+                                        } : nil,
                                         onMinus: {
                                             adjustSubject(sa.subjectName, delta: -1)
                                         },
@@ -921,6 +932,7 @@ private struct SubjectAttendanceRow: View {
     let subject: AttendanceManager.SubjectAttendance
     let limitPercent: Int
     let reducedTransparency: Bool
+    let onTapSubject: (() -> Void)?
     let onMinus: () -> Void
     let onPlus: () -> Void
 
@@ -969,6 +981,13 @@ private struct SubjectAttendanceRow: View {
                 }
 
                 Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if let onTapSubject {
+                    HapticsService.shared.selection()
+                    onTapSubject()
+                }
             }
 
             HStack {

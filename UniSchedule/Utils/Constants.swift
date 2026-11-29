@@ -85,10 +85,20 @@ public enum Constants {
     public static let prefSemesterHashPrefix = "pref_semester_hash_"
     public static let prefSemesterPublishedPrefix = "pref_semester_published_"
     public static let prefCustomEventsData = "pref_custom_events_data"
+    public static let prefGlassPreset = "glass_preset"
+    public static let prefAutoSyncEnabled = "auto_sync_enabled"
+    public static let prefLastAutoSync = "last_auto_sync"
+    public static let prefOnboardingCompleted = "onboarding_completed"
+    public static let prefSubjectLinksJSON = "subject_links_json_v1"
+    public static let prefLastUpdateCheck = "last_update_check"
+    public static let prefSkippedUpdateTag = "skipped_update_tag"
+    public static let prefViewMode = "schedule_view_mode"
 
-    // MARK: - App Metadata
-    public static let aboutVersion = "3.3.1"
+    // MARK: - App Metadata & Background Tasks
+    public static let aboutVersion = "3.5"
     public static let githubReleasesURL = "https://github.com/Lowstil/xRSATUx-Schedule-iOS/releases"
+    public static let githubLatestReleaseAPIURL = "https://api.github.com/repos/Lowstil/xRSATUx-Schedule-iOS/releases/latest"
+    public static let bgAutoSyncTaskIdentifier = "com.university.schedule.autosync"
     
     // MARK: - App Group for Widgets
     public static let appGroupIdentifier = "group.com.university.schedule"

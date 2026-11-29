@@ -667,4 +667,167 @@ final class UniScheduleTests: XCTestCase {
         XCTAssertNil(decodedLegacyPayload.previewLabel)
         XCTAssertEqual(decodedLegacyPayload.semesterId, "fall")
     }
+
+    // MARK: - 3.5 Updates, Presets, Subject Hub & Backup Tests
+
+    func testVersionConstantIs35() {
+        XCTAssertEqual(Constants.aboutVersion, "3.5")
+    }
+
+    func testRepositoryIndexedLookups() {
+        let repo = ScheduleRepository.shared
+        repo.loadFromCacheOrBundle()
+
+        let allFall = repo.items(for: .fall)
+        XCTAssertTrue(repo.isSemesterPublished(.fall))
+        XCTAssertFalse(allFall.isEmpty)
+
+        // 1. O(1) group schedule lookup (trimmed + case-insensitive)
+        let targetGroup = "ИВБ-24"
+        let expectedGroupItems = allFall.filter {
+            $0.groupName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == targetGroup.lowercased()
+        }
+        let indexedSchedule = repo.getSchedule(for: "  ивб-24 ", isGroup: true, semester: .fall)
+        XCTAssertFalse(indexedSchedule.isEmpty)
+        XCTAssertEqual(indexedSchedule.count, expectedGroupItems.count)
+        XCTAssertTrue(repo.getSchedule(for: "NONEXISTENT_GROUP_999", isGroup: true, semester: .fall).isEmpty)
+
+        // 2. O(1) subjects lookup for group
+        let subjects = repo.getAllSubjects(for: targetGroup)
+        XCTAssertFalse(subjects.isEmpty)
+        XCTAssertEqual(subjects, subjects.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending })
+        let allSemGroupItems = SemesterType.allCases.flatMap { repo.items(for: $0) }.filter {
+            $0.groupName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == targetGroup.lowercased()
+        }
+        let expectedSubjectsLower = Set(
+            allSemGroupItems
+                .map { $0.subjectName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+        XCTAssertEqual(Set(subjects.map { $0.lowercased() }), expectedSubjectsLower)
+        XCTAssertTrue(repo.getAllSubjects(for: "").isEmpty)
+
+        // 3. O(1) teacher lessons lookup
+        let separators = CharacterSet(charactersIn: ",;/")
+        if let sampleItem = allFall.first(where: {
+            !$0.isCancelled &&
+            !$0.teacherName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            $0.teacherName != "-" &&
+            $0.teacherName != "—"
+        }) {
+            let teacherToken = sampleItem.teacherName
+                .components(separatedBy: separators)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty && $0 != "-" && $0 != "—" } ?? sampleItem.teacherName
+            let teacherLessons = repo.getLessonsForTeacher(
+                teacherToken,
+                weekType: sampleItem.weekType,
+                dayOfWeek: sampleItem.dayOfWeek,
+                semester: .fall
+            )
+            XCTAssertFalse(teacherLessons.isEmpty)
+            XCTAssertTrue(teacherLessons.contains { $0.subjectName == sampleItem.subjectName })
+            let lessonNums = teacherLessons.map(\.lessonNumber)
+            XCTAssertEqual(lessonNums, lessonNums.sorted())
+        } else {
+            XCTFail("Expected at least one active teacher lesson in bundled sample schedule")
+        }
+        XCTAssertTrue(repo.getLessonsForTeacher("", weekType: "odd", dayOfWeek: 1, semester: .fall).isEmpty)
+
+        // 4. O(1) distinct rooms & free rooms lookup
+        let allRooms = repo.getAllDistinctRooms(buildingFilter: nil, semester: .fall)
+        XCTAssertFalse(allRooms.isEmpty)
+
+        let mainBuildingRooms = repo.getAllDistinctRooms(buildingFilter: "Г", semester: .fall)
+        XCTAssertFalse(mainBuildingRooms.isEmpty)
+        XCTAssertTrue(mainBuildingRooms.allSatisfy { $0.uppercased().hasPrefix("Г") })
+
+        let freeRooms = repo.getFreeRooms(
+            weekType: "odd",
+            dayOfWeek: 1,
+            lessonNumber: 1,
+            buildingFilter: nil,
+            semester: .fall
+        )
+        let occupiedLower = Set(
+            allFall
+                .filter { !$0.isCancelled && $0.weekType.lowercased() == "odd" && $0.dayOfWeek == 1 && $0.lessonNumber == 1 }
+                .map { $0.room.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+        let expectedFreeLower = Set(allRooms.map { $0.lowercased() }).subtracting(occupiedLower)
+        XCTAssertEqual(Set(freeRooms.map { $0.lowercased() }), expectedFreeLower)
+    }
+
+    func testGlassPresetsAndPalettes() {
+        XCTAssertEqual(GlassPreset.allCases.count, 5)
+        XCTAssertEqual(GlassPreset.fromId(nil), .default)
+        XCTAssertEqual(GlassPreset.fromId("unknown"), .default)
+        XCTAssertEqual(GlassPreset.fromId("  EMERALD "), .emerald)
+        XCTAssertEqual(GlassPreset.fromId("neon"), .neon)
+        XCTAssertEqual(GlassPreset.fromId("sunset"), .sunset)
+        XCTAssertEqual(GlassPreset.fromId("monochrome"), .monochrome)
+
+        for preset in GlassPreset.allCases {
+            XCTAssertFalse(preset.displayName.isEmpty)
+            XCTAssertNotEqual(preset.lightPalette, preset.darkPalette)
+        }
+    }
+
+    func testSubjectHubHelperCourseProgressTeachersAndUrls() {
+        XCTAssertEqual(SubjectHubHelper.normalizeUrl("sdo.rsatu.ru/course/1"), "https://sdo.rsatu.ru/course/1")
+        XCTAssertEqual(SubjectHubHelper.normalizeUrl("https://www.t.me/group_chat"), "https://www.t.me/group_chat")
+        XCTAssertNil(SubjectHubHelper.normalizeUrl("javascript:alert(1)"))
+        XCTAssertNil(SubjectHubHelper.normalizeUrl("   "))
+        XCTAssertEqual(SubjectHubHelper.extractHostLabel("https://www.rsatu.ru/students"), "rsatu.ru")
+
+        let semStart = DateUtils.isoDateFormatter.date(from: "2026-08-31")!
+        let calc = WeekCalculator(semesterStartDate: semStart)
+        let l1 = ScheduleItem(weekType: "odd", dayOfWeek: 1, lessonNumber: 1, groupName: "ИВБ-24", teacherName: "Иванов И.И.", subjectName: "Базы данных", lessonType: "Л", room: "Г-401")
+        let l2 = ScheduleItem(weekType: "even", dayOfWeek: 2, lessonNumber: 2, groupName: "ИВБ-24", teacherName: "Петров П.П.", subjectName: "Базы данных", lessonType: "ЛР", room: "Г-417")
+        let l3Cancelled = ScheduleItem(weekType: "odd", dayOfWeek: 3, lessonNumber: 3, groupName: "ИВБ-24", teacherName: "Сидоров С.С.", subjectName: "Базы данных", lessonType: "П", room: "Г-402", isCancelled: true)
+
+        let refMid = DateUtils.isoDateFormatter.date(from: "2026-10-15")!
+        let progress = SubjectHubHelper.buildCourseProgress(
+            subjectName: "Базы данных",
+            items: [l1, l2, l3Cancelled],
+            weekCalculator: calc,
+            today: refMid
+        )
+        XCTAssertGreaterThan(progress.totalLessons, 0)
+        XCTAssertGreaterThan(progress.passedLessons, 0)
+        XCTAssertLessThan(progress.passedLessons, progress.totalLessons)
+
+        let teachers = SubjectHubHelper.groupTeachersByType(subjectName: "Базы данных", items: [l1, l2, l3Cancelled])
+        XCTAssertEqual(teachers.count, 2)
+        XCTAssertEqual(teachers[0].lessonTypeLabel, "Лекция")
+        XCTAssertEqual(teachers[0].teachers, ["Иванов И.И."])
+        XCTAssertEqual(teachers[1].lessonTypeLabel, "Лабораторная")
+        XCTAssertEqual(teachers[1].teachers, ["Петров П.П."])
+    }
+
+    func testAppUpdateSemverComparisonAndBackupRoundTrip() throws {
+        XCTAssertTrue(AppUpdateManager.isNewerVersion(remote: "v3.6", local: "3.5"))
+        XCTAssertTrue(AppUpdateManager.isNewerVersion(remote: "v3.5.1", local: "3.5"))
+        XCTAssertFalse(AppUpdateManager.isNewerVersion(remote: "v3.5", local: "3.5"))
+        XCTAssertFalse(AppUpdateManager.isNewerVersion(remote: "v3.4.2", local: "3.5"))
+
+        let backup = UniScheduleBackup(
+            favorites: [GroupOrTeacher(name: "ИВБ-24", type: .group, isFavorite: true)],
+            notes: [LessonNote(dateString: "2026-11-29", lessonNumber: 1, subjectName: "Физика", noteText: "Лаба 3")],
+            subjectLinks: ["fall|ивб-24|физика": [SubjectLink(title: "СДО", url: "https://sdo.rsatu.ru")]],
+            settings: BackupSettings(glassPreset: "neon", autoSyncEnabled: true, skipLimitPercent: 25)
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(backup)
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(UniScheduleBackup.self, from: data)
+        XCTAssertEqual(decoded.settings.glassPreset, "neon")
+        XCTAssertEqual(decoded.settings.skipLimitPercent, 25)
+        XCTAssertEqual(decoded.notes.first?.noteText, "Лаба 3")
+        XCTAssertEqual(decoded.subjectLinks["fall|ивб-24|физика"]?.first?.title, "СДО")
+    }
 }
