@@ -6,6 +6,7 @@ public struct WeekDayPickerView: View {
     public let isEven: Bool
     public let selectedDayOfWeek: Int
     public let days: [DaySchedule]
+    public let showDaysStrip: Bool
 
     public let onPreviousWeek: () -> Void
     public let onNextWeek: () -> Void
@@ -21,6 +22,7 @@ public struct WeekDayPickerView: View {
         isEven: Bool,
         selectedDayOfWeek: Int,
         days: [DaySchedule],
+        showDaysStrip: Bool = true,
         onPreviousWeek: @escaping () -> Void,
         onNextWeek: @escaping () -> Void,
         onResetWeek: @escaping () -> Void,
@@ -31,6 +33,7 @@ public struct WeekDayPickerView: View {
         self.isEven = isEven
         self.selectedDayOfWeek = selectedDayOfWeek
         self.days = days
+        self.showDaysStrip = showDaysStrip
         self.onPreviousWeek = onPreviousWeek
         self.onNextWeek = onNextWeek
         self.onResetWeek = onResetWeek
@@ -118,41 +121,43 @@ public struct WeekDayPickerView: View {
             .padding(.horizontal)
 
             // Slim crisp weekday pills (Mon-Sat): short name + day number + tiny 4pt today dot
-            HStack(spacing: 6) {
-                ForEach(days) { day in
-                    let isSelected = (day.dayOfWeek == selectedDayOfWeek)
-                    let isToday = Calendar.current.isDateInToday(day.date)
-                    let dayNum = Calendar.current.component(.day, from: day.date)
+            if showDaysStrip {
+                HStack(spacing: 6) {
+                    ForEach(days) { day in
+                        let isSelected = (day.dayOfWeek == selectedDayOfWeek)
+                        let isToday = Calendar.current.isDateInToday(day.date)
+                        let dayNum = Calendar.current.component(.day, from: day.date)
 
-                    Button(action: {
-                        HapticsService.shared.selection()
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            onSelectDay(day.dayOfWeek)
+                        Button(action: {
+                            HapticsService.shared.selection()
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                onSelectDay(day.dayOfWeek)
+                            }
+                        }) {
+                            VStack(spacing: 3) {
+                                Text(day.dayNameShort)
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundColor(isSelected ? .white.opacity(0.92) : (isToday ? .uniNextSky : .secondary))
+
+                                Text("\(dayNum)")
+                                    .font(.subheadline.bold().monospacedDigit())
+                                    .foregroundColor(isSelected ? .white : .primary)
+
+                                Circle()
+                                    .fill(isToday ? (isSelected ? Color.white : Color.uniNextSky) : Color.clear)
+                                    .frame(width: 4, height: 4)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                            .background(dayCapsuleBackground(isSelected: isSelected, isToday: isToday))
+                            .overlay(dayCapsuleBorder(isSelected: isSelected, isToday: isToday))
+                            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
-                    }) {
-                        VStack(spacing: 3) {
-                            Text(day.dayNameShort)
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(isSelected ? .white.opacity(0.92) : (isToday ? .uniNextSky : .secondary))
-
-                            Text("\(dayNum)")
-                                .font(.subheadline.bold().monospacedDigit())
-                                .foregroundColor(isSelected ? .white : .primary)
-
-                            Circle()
-                                .fill(isToday ? (isSelected ? Color.white : Color.uniNextSky) : Color.clear)
-                                .frame(width: 4, height: 4)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .background(dayCapsuleBackground(isSelected: isSelected, isToday: isToday))
-                        .overlay(dayCapsuleBorder(isSelected: isSelected, isToday: isToday))
-                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
+                .padding(.horizontal)
             }
-            .padding(.horizontal)
         }
         .padding(.vertical, 2)
     }

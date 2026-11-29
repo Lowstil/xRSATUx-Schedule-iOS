@@ -28,6 +28,11 @@ private struct CompareTarget: Identifiable {
     let secondGroup: String?
 }
 
+private struct SubjectHubTarget: Identifiable {
+    let id = UUID()
+    let subjectName: String
+}
+
 private enum MoreAction {
     case customEvent
     case compare
@@ -40,6 +45,7 @@ private enum MoreAction {
 public struct MainScheduleView: View {
     @StateObject private var viewModel = ScheduleViewModel()
     @ObservedObject private var repository = ScheduleRepository.shared
+    @ObservedObject private var quickActionRouter = QuickActionRouter.shared
     @AppStorage(Constants.prefReducedTransparency) private var reducedTransparency = false
 
     @State private var pagedIndex: Int? = 0
@@ -66,6 +72,7 @@ public struct MainScheduleView: View {
 
     @State private var activeNoteTarget: NoteTarget? = nil
     @State private var attendanceTarget: AttendanceTarget? = nil
+    @State private var subjectHubTarget: SubjectHubTarget? = nil
 
     public init() {}
 
@@ -154,25 +161,53 @@ public struct MainScheduleView: View {
                         isEven: viewModel.weekCalculator(for: viewModel.activeSemester).isEvenWeek(viewModel.selectedWeekNumber),
                         selectedDayOfWeek: viewModel.selectedDayOfWeek,
                         days: daysForWeek(semester: viewModel.activeSemester, week: viewModel.selectedWeekNumber),
+                        showDaysStrip: viewModel.viewMode == .day,
                         onPreviousWeek: viewModel.previousWeek,
                         onNextWeek: viewModel.nextWeek,
                         onResetWeek: viewModel.resetToCurrentWeekAndDay,
                         onSelectDay: viewModel.selectDay
                     )
 
-                    // Unified 216-page lazy horizontal pager (0..<108 fall, 108..<216 spring)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(spacing: 0) {
-                            ForEach(0..<ScheduleViewModel.totalPages, id: \.self) { pageIdx in
-                                pagerPage(for: pageIdx)
-                                    .id(pageIdx)
-                                    .containerRelativeFrame(.horizontal)
+                    if viewModel.viewMode == .week {
+                        if !viewModel.isSemesterPublished(viewModel.activeSemester) {
+                            ScrollView {
+                                UnpublishedSemesterCardView(semester: viewModel.activeSemester) {
+                                    Task { await viewModel.refresh() }
+                                }
+                                .padding()
                             }
+                        } else if let week = viewModel.weekSchedule(for: viewModel.activeSemester, week: viewModel.selectedWeekNumber) {
+                            WeekGridView(
+                                weekSchedule: week,
+                                activeSemester: viewModel.activeSemester,
+                                clockState: viewModel.clockState,
+                                notesByKey: weekNotesSnapshot(),
+                                onSelectDay: { dow in
+                                    viewModel.selectDay(dow)
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        viewModel.viewMode = .day
+                                    }
+                                },
+                                onOpenSubject: { subject in
+                                    subjectHubTarget = SubjectHubTarget(subjectName: subject)
+                                }
+                            )
                         }
-                        .scrollTargetLayout()
+                    } else {
+                        // Unified 216-page lazy horizontal pager (0..<108 fall, 108..<216 spring)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(spacing: 0) {
+                                ForEach(0..<ScheduleViewModel.totalPages, id: \.self) { pageIdx in
+                                    pagerPage(for: pageIdx)
+                                        .id(pageIdx)
+                                        .containerRelativeFrame(.horizontal)
+                                }
+                            }
+                            .scrollTargetLayout()
+                        }
+                        .scrollTargetBehavior(.paging)
+                        .scrollPosition(id: $pagedIndex)
                     }
-                    .scrollTargetBehavior(.paging)
-                    .scrollPosition(id: $pagedIndex)
                 }
 
                 // Top floating semester toast
@@ -214,6 +249,10 @@ public struct MainScheduleView: View {
                 DispatchQueue.main.async {
                     viewModel.preloadNeighborsIfNeeded(semester: sem, week: wk)
                 }
+                consumeQuickAction(quickActionRouter.pendingAction)
+            }
+            .onChange(of: quickActionRouter.pendingAction) { _, action in
+                consumeQuickAction(action)
             }
             .onChange(of: viewModel.currentPageIndex) { _, newPage in
                 if pagedIndex != newPage {
@@ -289,8 +328,33 @@ public struct MainScheduleView: View {
             .sheet(isPresented: $showingAttendanceStatsSheet) {
                 AttendanceStatisticsSheet(
                     groupName: viewModel.selectedName,
-                    semester: viewModel.activeSemester
+                    semester: viewModel.activeSemester,
+                    onOpenSubject: { subject in
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            subjectHubTarget = SubjectHubTarget(subjectName: subject)
+                        }
+                    }
                 )
+            }
+            .sheet(item: $subjectHubTarget) { target in
+                SubjectHubSheet(
+                    subjectName: target.subjectName,
+                    targetName: viewModel.selectedName,
+                    isGroup: viewModel.isGroup,
+                    semester: viewModel.activeSemester,
+                    weekCalculator: viewModel.weekCalculator(for: viewModel.activeSemester),
+                    onSelectTeacher: { teacher in
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            finderTarget = FinderTarget(teacher: teacher, buildingFilter: nil)
+                        }
+                    },
+                    onNavigateToDate: { date in
+                        viewModel.navigateToDate(date)
+                    }
+                )
+            }
+            .sheet(item: $viewModel.availableUpdate) { release in
+                UpdateAvailableSheet(release: release)
             }
             .sheet(isPresented: $showingSettingsSheet) {
                 SettingsView()
@@ -388,7 +452,23 @@ public struct MainScheduleView: View {
             }
             .buttonStyle(.plain)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
+
+            Button(action: {
+                HapticsService.shared.selection()
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    viewModel.viewMode = (viewModel.viewMode == .day) ? .week : .day
+                }
+            }) {
+                Image(systemName: viewModel.viewMode == .day ? "rectangle.split.3x3" : "list.bullet.rectangle")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(.primary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .liquidGlassCapsule(reducedTransparency: reducedTransparency)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(viewModel.viewMode == .day ? "Сетка недели" : "Список дня")
 
             Button(action: {
                 viewModel.jumpToToday()
@@ -442,6 +522,27 @@ public struct MainScheduleView: View {
         return (1...6).map { dow in
             let date = DateUtils.dateForDayInWeek(monday: monday, dayOfWeek: dow)
             return DaySchedule(dayOfWeek: dow, date: date, lessons: [])
+        }
+    }
+
+    private func weekNotesSnapshot() -> [String: LessonNote] {
+        var snapshot: [String: LessonNote] = [:]
+        for note in repository.notes {
+            snapshot["\(note.dateString)#\(note.lessonNumber)#\(note.subjectName)"] = note
+        }
+        return snapshot
+    }
+
+    private func consumeQuickAction(_ action: QuickActionType?) {
+        guard let action else { return }
+        quickActionRouter.pendingAction = nil
+        switch action {
+        case .rooms:
+            finderTarget = FinderTarget(teacher: nil, buildingFilter: "Все")
+        case .teacher:
+            finderTarget = FinderTarget(teacher: nil, buildingFilter: nil)
+        case .homework:
+            showingHomeworkHubSheet = true
         }
     }
 
@@ -506,6 +607,9 @@ public struct MainScheduleView: View {
                     onTapRoom: { room in
                         buildingTarget = BuildingTarget(rawRoom: room)
                     },
+                    onTapSubject: { subject in
+                        subjectHubTarget = SubjectHubTarget(subjectName: subject)
+                    },
                     onDeleteCustom: { customId in
                         viewModel.deleteCustomEvent(id: customId)
                     }
@@ -547,6 +651,7 @@ private struct DayPageContentView: View, Equatable {
     let onToggleSkipped: (ScheduleItem) -> Void
     let onTapTeacher: (String) -> Void
     let onTapRoom: (String) -> Void
+    let onTapSubject: (String) -> Void
     let onDeleteCustom: (UUID) -> Void
 
     static func == (lhs: DayPageContentView, rhs: DayPageContentView) -> Bool {
@@ -602,6 +707,7 @@ private struct DayPageContentView: View, Equatable {
                                 onToggleSkipped: { onToggleSkipped(item) },
                                 onTapTeacher: onTapTeacher,
                                 onTapRoom: onTapRoom,
+                                onTapSubject: onTapSubject,
                                 onDeleteCustom: {
                                     if let customId = item.customEventId {
                                         onDeleteCustom(customId)

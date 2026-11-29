@@ -2,6 +2,20 @@ import Foundation
 import SwiftUI
 import Combine
 
+public enum ScheduleViewMode: String, CaseIterable, Identifiable {
+    case day = "day"
+    case week = "week"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .day: return "День"
+        case .week: return "Неделя"
+        }
+    }
+}
+
 @MainActor
 public final class ScheduleViewModel: ObservableObject {
     public static let weekCount = SemesterManager.totalWeeks
@@ -48,6 +62,12 @@ public final class ScheduleViewModel: ObservableObject {
     @Published public var showScheduleDiffSheet: Bool = false
     @Published public private(set) var warningsBySubject: [String: String] = [:]
     @Published public private(set) var pendingNotesCount: Int = 0
+    @Published public var viewMode: ScheduleViewMode {
+        didSet {
+            UserDefaults.standard.set(viewMode.rawValue, forKey: Constants.prefViewMode)
+        }
+    }
+    @Published public var availableUpdate: AppReleaseInfo? = nil
 
     private var weekCache: [String: WeekSchedule] = [:]
 
@@ -68,6 +88,8 @@ public final class ScheduleViewModel: ObservableObject {
         self.skipLimitPercent = AttendanceManager.shared.skipLimitPercent
         self.activeScheduleDiff = repository.lastScheduleDiff
         self.pendingNotesCount = repository.pendingNotesCount
+        let savedViewMode = UserDefaults.standard.string(forKey: Constants.prefViewMode) ?? ScheduleViewMode.day.rawValue
+        self.viewMode = ScheduleViewMode(rawValue: savedViewMode) ?? .day
 
         let savedType = UserDefaults.standard.string(forKey: Constants.prefSelectionType) ?? "group"
         let savedName = UserDefaults.standard.string(forKey: Constants.prefSelectionName) ?? "ИВБ-24"
@@ -98,6 +120,15 @@ public final class ScheduleViewModel: ObservableObject {
         loadSchedule()
         startLiveTimer()
         bindRepository()
+        Task {
+            await checkForAppUpdateIfNeeded()
+        }
+    }
+
+    public func checkForAppUpdateIfNeeded() async {
+        if let release = await AppUpdateManager.shared.checkForUpdate(force: false) {
+            self.availableUpdate = release
+        }
     }
 
     // MARK: - Unified 216-Page Pager Math

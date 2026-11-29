@@ -1238,6 +1238,7 @@ public final class ScheduleRepository: ObservableObject {
         userDefaults.removeObject(forKey: Constants.prefLastUpdated)
         userDefaults.removeObject(forKey: Constants.prefSemesterStart)
         userDefaults.removeObject(forKey: Constants.prefActiveSemester)
+        userDefaults.removeObject(forKey: Constants.prefSubjectLinksJSON)
 
         customEvents = []
         notes = []
@@ -1248,6 +1249,95 @@ public final class ScheduleRepository: ObservableObject {
         AttendanceManager.shared.invalidateCache()
 
         loadFromCacheOrBundle()
+    }
+
+    // MARK: - Subject Links & Backup Helpers (v3.5)
+    private static func subjectLinkBucketKey(semester: SemesterType, profile: String, subject: String) -> String {
+        let sem = semester.rawValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let prof = profile.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let subj = subject.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return "\(sem)|\(prof)|\(subj)"
+    }
+
+    public func exportAllSubjectLinks() -> [String: [SubjectLink]] {
+        guard let data = userDefaults.data(forKey: Constants.prefSubjectLinksJSON),
+              let map = try? JSONDecoder().decode([String: [SubjectLink]].self, from: data) else {
+            return [:]
+        }
+        return map
+    }
+
+    public func replaceAllSubjectLinks(_ map: [String: [SubjectLink]]) {
+        if let data = try? JSONEncoder().encode(map) {
+            userDefaults.set(data, forKey: Constants.prefSubjectLinksJSON)
+        } else {
+            userDefaults.removeObject(forKey: Constants.prefSubjectLinksJSON)
+        }
+        NotificationCenter.default.post(name: NSNotification.Name("SubjectLinksChanged"), object: nil)
+    }
+
+    public func getSubjectLinks(semester: SemesterType, profile: String, subject: String) -> [SubjectLink] {
+        let key = Self.subjectLinkBucketKey(semester: semester, profile: profile, subject: subject)
+        return exportAllSubjectLinks()[key] ?? []
+    }
+
+    @discardableResult
+    public func addSubjectLink(
+        semester: SemesterType,
+        profile: String,
+        subject: String,
+        title: String,
+        rawUrl: String
+    ) -> SubjectLink? {
+        let cleanSubject = subject.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanSubject.isEmpty,
+              let normalizedUrl = SubjectHubHelper.normalizeUrl(rawUrl) else {
+            return nil
+        }
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalTitle = cleanTitle.isEmpty ? SubjectHubHelper.extractHostLabel(normalizedUrl) : cleanTitle
+        let newLink = SubjectLink(title: finalTitle, url: normalizedUrl)
+
+        var all = exportAllSubjectLinks()
+        let key = Self.subjectLinkBucketKey(semester: semester, profile: profile, subject: cleanSubject)
+        var bucket = all[key] ?? []
+        bucket.insert(newLink, at: 0)
+        all[key] = bucket
+        replaceAllSubjectLinks(all)
+        return newLink
+    }
+
+    public func deleteSubjectLink(semester: SemesterType, profile: String, subject: String, id: String) {
+        var all = exportAllSubjectLinks()
+        let key = Self.subjectLinkBucketKey(semester: semester, profile: profile, subject: subject)
+        guard var bucket = all[key] else { return }
+        bucket.removeAll { $0.id == id }
+        if bucket.isEmpty {
+            all.removeValue(forKey: key)
+        } else {
+            all[key] = bucket
+        }
+        replaceAllSubjectLinks(all)
+    }
+
+    public func restoreBackupPayload(
+        favorites: [GroupOrTeacher],
+        notes: [LessonNote],
+        customEvents: [CustomEvent],
+        subjectLinks: [String: [SubjectLink]]
+    ) {
+        self.favorites = favorites
+        if let favData = try? JSONEncoder().encode(favorites) {
+            userDefaults.set(favData, forKey: Constants.prefFavorites)
+        }
+
+        self.notes = notes
+        persistNotes()
+
+        self.customEvents = customEvents
+        persistCustomEvents()
+
+        replaceAllSubjectLinks(subjectLinks)
     }
 
     // MARK: - Attendance & Skipped Lessons ("Н-ки" и "Посещено")

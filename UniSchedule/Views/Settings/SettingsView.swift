@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 private struct SettingsExportTarget: Identifiable {
     let id = UUID()
@@ -21,6 +22,14 @@ public struct SettingsView: View {
     @State private var showingExcludedSheet = false
     @State private var exportTarget: SettingsExportTarget? = nil
     @State private var showingClearDataDialog = false
+
+    @State private var backupDocument = BackupDocument()
+    @State private var showingBackupExporter = false
+    @State private var showingBackupImporter = false
+    @State private var backupStatusTitle = ""
+    @State private var backupStatusMessage = ""
+    @State private var showingBackupAlert = false
+    @State private var updateReleaseInfo: AppReleaseInfo? = nil
 
     public init() {}
 
@@ -248,6 +257,18 @@ public struct SettingsView: View {
 
                                 Toggle("Утренний дайджест в 07:30", isOn: $viewModel.morningDigestEnabled)
                                     .font(.subheadline.weight(.medium))
+
+                                Divider().opacity(0.25)
+
+                                Toggle(isOn: $viewModel.autoSyncEnabled) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Фоновая автосинхронизация (12 ч)")
+                                            .font(.subheadline.weight(.medium))
+                                        Text("Автопроверка обновлений расписания в фоне")
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                    }
+                                }
                             }
                         }
 
@@ -264,6 +285,48 @@ public struct SettingsView: View {
                                         }
                                     }
                                     .pickerStyle(.menu)
+                                }
+
+                                Divider().opacity(0.25)
+
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("Пресет Liquid Glass")
+                                        .font(.subheadline.weight(.medium))
+
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        HStack(spacing: 10) {
+                                            ForEach(GlassPreset.allCases) { preset in
+                                                let isSelected = (viewModel.glassPreset == preset)
+                                                Button(action: {
+                                                    viewModel.glassPreset = preset
+                                                }) {
+                                                    VStack(spacing: 5) {
+                                                        Circle()
+                                                            .fill(
+                                                                LinearGradient(
+                                                                    colors: [preset.swatchStart, preset.swatchEnd],
+                                                                    startPoint: .topLeading,
+                                                                    endPoint: .bottomTrailing
+                                                                )
+                                                            )
+                                                            .frame(width: 34, height: 34)
+                                                            .overlay(
+                                                                Circle().strokeBorder(
+                                                                    isSelected ? Color.primary : Color.white.opacity(0.35),
+                                                                    lineWidth: isSelected ? 2.2 : 1
+                                                                )
+                                                            )
+
+                                                        Text(preset.displayName)
+                                                            .font(.system(size: 10, weight: isSelected ? .bold : .medium))
+                                                            .foregroundColor(isSelected ? .primary : .secondary)
+                                                    }
+                                                }
+                                                .buttonStyle(.plain)
+                                            }
+                                        }
+                                        .padding(.vertical, 2)
+                                    }
                                 }
 
                                 Divider().opacity(0.25)
@@ -360,6 +423,52 @@ public struct SettingsView: View {
                             }
                         }
 
+                        // 7.5. Резервное копирование
+                        glassSection(title: "Резервное копирование") {
+                            VStack(spacing: 12) {
+                                Button(action: {
+                                    HapticsService.shared.selection()
+                                    do {
+                                        backupDocument = try viewModel.exportBackup()
+                                        showingBackupExporter = true
+                                    } catch {
+                                        backupStatusTitle = "Ошибка экспорта"
+                                        backupStatusMessage = error.localizedDescription
+                                        showingBackupAlert = true
+                                    }
+                                }) {
+                                    HStack {
+                                        Label("Экспортировать копию (.json)", systemImage: "externaldrive.badge.plus")
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundColor(.primary)
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.bold())
+                                            .foregroundColor(.secondary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+
+                                Divider().opacity(0.25)
+
+                                Button(action: {
+                                    HapticsService.shared.selection()
+                                    showingBackupImporter = true
+                                }) {
+                                    HStack {
+                                        Label("Восстановить из файла", systemImage: "arrow.down.doc")
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundColor(.primary)
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.bold())
+                                            .foregroundColor(.secondary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+
                         // 8. О приложении
                         glassSection(title: "О приложении") {
                             VStack(alignment: .leading, spacing: 12) {
@@ -383,6 +492,49 @@ public struct SettingsView: View {
                                         .font(.subheadline)
                                         .foregroundColor(.secondary)
                                 }
+
+                                Button(action: {
+                                    Task {
+                                        if let release = await viewModel.checkForUpdatesManually() {
+                                            updateReleaseInfo = release
+                                        }
+                                    }
+                                }) {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "arrow.down.circle")
+                                            .font(.subheadline.weight(.semibold))
+                                        Text("Проверить обновления")
+                                            .font(.subheadline.weight(.medium))
+                                        Spacer()
+                                        if viewModel.isCheckingUpdate {
+                                            ProgressView()
+                                        }
+                                    }
+                                    .foregroundColor(.primary)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(viewModel.isCheckingUpdate)
+
+                                if let msg = viewModel.updateStatusMessage {
+                                    Text(msg)
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+
+                                Button(action: {
+                                    UserDefaults.standard.set(false, forKey: Constants.prefOnboardingCompleted)
+                                    dismiss()
+                                }) {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "sparkles.rectangle.stack")
+                                            .font(.subheadline.weight(.semibold))
+                                        Text("Показать знакомство заново")
+                                            .font(.subheadline.weight(.medium))
+                                        Spacer()
+                                    }
+                                    .foregroundColor(.primary)
+                                }
+                                .buttonStyle(.plain)
 
                                 Button(action: {
                                     HapticsService.shared.selection()
@@ -462,6 +614,54 @@ public struct SettingsView: View {
                     groupName: viewModel.currentSelectionName,
                     allSubjects: viewModel.allSubjectsForCurrentGroup
                 )
+            }
+            .sheet(item: $updateReleaseInfo) { release in
+                UpdateAvailableSheet(release: release)
+            }
+            .fileExporter(
+                isPresented: $showingBackupExporter,
+                document: backupDocument,
+                contentType: .json,
+                defaultFilename: "UniSchedule-Backup-\(DateUtils.isoDateFormatter.string(from: Date())).json"
+            ) { result in
+                switch result {
+                case .success:
+                    backupStatusTitle = "Копия сохранена"
+                    backupStatusMessage = "Резервная копия заметок, фото, событий, ссылок и настроек успешно экспортирована."
+                    showingBackupAlert = true
+                case .failure(let error):
+                    backupStatusTitle = "Ошибка экспорта"
+                    backupStatusMessage = error.localizedDescription
+                    showingBackupAlert = true
+                }
+            }
+            .fileImporter(
+                isPresented: $showingBackupImporter,
+                allowedContentTypes: [.json],
+                allowsMultipleSelection: false
+            ) { result in
+                switch result {
+                case .success(let urls):
+                    guard let url = urls.first else { return }
+                    do {
+                        let report = try viewModel.importBackup(from: url)
+                        backupStatusTitle = "Данные восстановлены"
+                        backupStatusMessage = report.summaryText
+                    } catch {
+                        backupStatusTitle = "Ошибка импорта"
+                        backupStatusMessage = error.localizedDescription
+                    }
+                    showingBackupAlert = true
+                case .failure(let error):
+                    backupStatusTitle = "Ошибка импорта"
+                    backupStatusMessage = error.localizedDescription
+                    showingBackupAlert = true
+                }
+            }
+            .alert(backupStatusTitle, isPresented: $showingBackupAlert) {
+                Button("ОК", role: .cancel) {}
+            } message: {
+                Text(backupStatusMessage)
             }
         }
     }
