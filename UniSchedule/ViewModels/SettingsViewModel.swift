@@ -142,6 +142,13 @@ public final class SettingsViewModel: ObservableObject {
             }
             .store(in: &cancellables)
 
+        repository.$examsLastUpdated
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+            .store(in: &cancellables)
+
         NotificationCenter.default.publisher(for: NSNotification.Name("AttendanceChanged"))
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -245,6 +252,16 @@ public final class SettingsViewModel: ObservableObject {
         f.dateFormat = "dd.MM.yyyy HH:mm"
         f.locale = Locale(identifier: "ru_RU")
         return "Последнее обновление расписания: \(f.string(from: lu))"
+    }
+
+    public var examsLastUpdatedFormatted: String {
+        guard let lu = repository.examsLastUpdated else {
+            return "Сессия ещё не загружалась"
+        }
+        let f = DateFormatter()
+        f.dateFormat = "dd.MM.yyyy HH:mm"
+        f.locale = Locale(identifier: "ru_RU")
+        return "Сессия обновлена: \(f.string(from: lu))"
     }
 
     public func selectSemester(_ semester: SemesterType) {

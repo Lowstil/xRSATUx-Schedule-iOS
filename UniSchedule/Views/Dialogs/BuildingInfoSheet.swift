@@ -95,20 +95,12 @@ public struct BuildingInfoSheet: View {
                                 onOpenFreeRooms(filter)
                             } label: {
                                 HStack(spacing: 8) {
-                                    Spacer()
                                     Image(systemName: "door.left.hand.open")
                                     Text("Свободные аудитории")
                                         .font(.headline)
-                                    Spacer()
                                 }
-                                .foregroundColor(.white)
-                                .padding(.vertical, 14)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .fill(Color.accentColor)
-                                )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(GlassButtonStyle(variant: .primary, fullWidth: true, reducedTransparency: reducedTransparency))
                         }
                     }
                     .padding()

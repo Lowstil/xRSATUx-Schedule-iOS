@@ -58,6 +58,9 @@
 		A00101012B00000100000050 /* WeekGridView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00102012B00000100000050 /* WeekGridView.swift */; };
 		A00101012B00000100000051 /* SubjectHubSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00102012B00000100000051 /* SubjectHubSheet.swift */; };
 		A00101012B00000100000052 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00102012B00000100000052 /* OnboardingView.swift */; };
+		A00101012B00000100000053 /* ExamItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00102012B00000100000053 /* ExamItem.swift */; };
+		A00101012B00000100000054 /* ExamParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00102012B00000100000054 /* ExamParser.swift */; };
+		A00101012B00000100000055 /* SessionScheduleSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00102012B00000100000055 /* SessionScheduleSheet.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -115,6 +118,9 @@
 		A00102012B00000100000050 /* WeekGridView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekGridView.swift; sourceTree = "<group>"; };
 		A00102012B00000100000051 /* SubjectHubSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubjectHubSheet.swift; sourceTree = "<group>"; };
 		A00102012B00000100000052 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
+		A00102012B00000100000053 /* ExamItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExamItem.swift; sourceTree = "<group>"; };
+		A00102012B00000100000054 /* ExamParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExamParser.swift; sourceTree = "<group>"; };
+		A00102012B00000100000055 /* SessionScheduleSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionScheduleSheet.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -177,6 +183,7 @@
 				A00102012B00000100000039 /* CustomEvent.swift */,
 				A00102012B00000100000040 /* BuildingInfo.swift */,
 				A00102012B00000100000046 /* GlassPreset.swift */,
+				A00102012B00000100000053 /* ExamItem.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -207,6 +214,7 @@
 				A00102012B00000100000036 /* ScheduleExporter.swift */,
 				A00102012B00000100000048 /* BackupManager.swift */,
 				A00102012B00000100000049 /* AppUpdateManager.swift */,
+				A00102012B00000100000054 /* ExamParser.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -281,6 +289,7 @@
 				A00102012B00000100000044 /* CompareScheduleSheet.swift */,
 				A00102012B00000100000045 /* BuildingInfoSheet.swift */,
 				A00102012B00000100000051 /* SubjectHubSheet.swift */,
+				A00102012B00000100000055 /* SessionScheduleSheet.swift */,
 			);
 			path = Dialogs;
 			sourceTree = "<group>";
@@ -471,6 +480,9 @@
 				A00101012B00000100000050 /* WeekGridView.swift in Sources */,
 				A00101012B00000100000051 /* SubjectHubSheet.swift in Sources */,
 				A00101012B00000100000052 /* OnboardingView.swift in Sources */,
+				A00101012B00000100000053 /* ExamItem.swift in Sources */,
+				A00101012B00000100000054 /* ExamParser.swift in Sources */,
+				A00101012B00000100000055 /* SessionScheduleSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

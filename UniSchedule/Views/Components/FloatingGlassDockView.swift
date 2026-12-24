@@ -170,8 +170,10 @@ public struct MoreActionsSheet: View {
     @AppStorage(Constants.prefReducedTransparency) private var reducedTransparency = false
 
     public let pendingNotesCount: Int
+    public let upcomingExamsCount: Int
     public let isUpdating: Bool
     public let hasScheduleDiff: Bool
+    public let onSessionSchedule: () -> Void
     public let onCustomEvent: () -> Void
     public let onCompareGroups: () -> Void
     public let onHomeworkHub: () -> Void
@@ -183,8 +185,10 @@ public struct MoreActionsSheet: View {
 
     public init(
         pendingNotesCount: Int,
+        upcomingExamsCount: Int = 0,
         isUpdating: Bool = false,
         hasScheduleDiff: Bool = false,
+        onSessionSchedule: @escaping () -> Void = {},
         onCustomEvent: @escaping () -> Void,
         onCompareGroups: @escaping () -> Void,
         onHomeworkHub: @escaping () -> Void,
@@ -195,8 +199,10 @@ public struct MoreActionsSheet: View {
         onSettings: @escaping () -> Void
     ) {
         self.pendingNotesCount = pendingNotesCount
+        self.upcomingExamsCount = upcomingExamsCount
         self.isUpdating = isUpdating
         self.hasScheduleDiff = hasScheduleDiff
+        self.onSessionSchedule = onSessionSchedule
         self.onCustomEvent = onCustomEvent
         self.onCompareGroups = onCompareGroups
         self.onHomeworkHub = onHomeworkHub
@@ -212,6 +218,11 @@ public struct MoreActionsSheet: View {
         return pendingNotesCount > 99 ? "99+" : "\(pendingNotesCount)"
     }
 
+    private var upcomingExamsBadgeText: String? {
+        guard upcomingExamsCount > 0 else { return nil }
+        return upcomingExamsCount > 99 ? "99+" : "\(upcomingExamsCount)"
+    }
+
     public var body: some View {
         NavigationStack {
             ZStack {
@@ -220,6 +231,17 @@ public struct MoreActionsSheet: View {
 
                 ScrollView {
                     VStack(spacing: 8) {
+                        actionRow(
+                            emoji: "🎓",
+                            iconColor: .uniPurple,
+                            title: "Сессия и экзамены",
+                            badge: upcomingExamsBadgeText
+                        ) {
+                            HapticsService.shared.selection()
+                            dismiss()
+                            onSessionSchedule()
+                        }
+
                         actionRow(
                             emoji: "➕",
                             iconColor: .uniCustomPurple,
@@ -304,7 +326,7 @@ public struct MoreActionsSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
 
