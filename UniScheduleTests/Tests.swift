@@ -668,10 +668,10 @@ final class UniScheduleTests: XCTestCase {
         XCTAssertEqual(decodedLegacyPayload.semesterId, "fall")
     }
 
-    // MARK: - 3.5 Updates, Presets, Subject Hub & Backup Tests
+    // MARK: - 3.5 – 3.6 Updates, Presets, Subject Hub, Backup & Session Tests
 
-    func testVersionConstantIs35() {
-        XCTAssertEqual(Constants.aboutVersion, "3.5")
+    func testVersionConstantIs36() {
+        XCTAssertEqual(Constants.aboutVersion, "3.6")
     }
 
     func testRepositoryIndexedLookups() {
@@ -829,5 +829,237 @@ final class UniScheduleTests: XCTestCase {
         XCTAssertEqual(decoded.settings.skipLimitPercent, 25)
         XCTAssertEqual(decoded.notes.first?.noteText, "Лаба 3")
         XCTAssertEqual(decoded.subjectLinks["fall|ивб-24|физика"]?.first?.title, "СДО")
+    }
+
+    // MARK: - 3.6 Session Exams & Parity Tests
+
+    func testExamTimeRangeAndSlotLabels() {
+        XCTAssertEqual(Constants.getExamTimeRange(lessonStart: 1, lessonEnd: 1), "09:00–10:05")
+        XCTAssertEqual(Constants.getExamTimeRange(lessonStart: 1, lessonEnd: 3), "09:00–13:35")
+        XCTAssertEqual(Constants.getExamTimeRange(lessonStart: 2, lessonEnd: 4), "10:15–15:20")
+        XCTAssertEqual(Constants.getExamTimeRange(lessonStart: 0, lessonEnd: 0), "")
+
+        let single = ExamItem(date: "2027-01-11", lessonStart: 1, groupName: "ИПБ-25", teacherName: "Иванов И.И.", subjectName: "Физика", examType: ExamItem.typeExam)
+        XCTAssertEqual(single.slotLabel, "1 пара")
+        XCTAssertEqual(single.timeRange, "09:00–10:05")
+        XCTAssertEqual(single.shortTypeBadge, "Экз")
+
+        let merged = ExamItem(date: "2027-01-11", lessonStart: 1, lessonEnd: 3, groupName: "ИПБ-25", teacherName: "Иванов И.И.", subjectName: "Физика", examType: ExamItem.typeCredit)
+        XCTAssertEqual(merged.slotLabel, "1–3 пара")
+        XCTAssertEqual(merged.timeRange, "09:00–13:35")
+        XCTAssertEqual(merged.shortTypeBadge, "Зач")
+
+        let defense = ExamItem(date: "2027-01-12", lessonStart: 2, groupName: "ИПБ-25", teacherName: "Петров П.П.", subjectName: "Курсовая", examType: ExamItem.typeDefense)
+        XCTAssertEqual(defense.shortTypeBadge, "Защ")
+
+        let consultation = ExamItem(date: "2027-01-10", lessonStart: 2, groupName: "ИПБ-25", teacherName: "Петров П.П.", subjectName: "Физика", examType: ExamItem.typeConsultation)
+        XCTAssertEqual(consultation.shortTypeBadge, "Конс")
+    }
+
+    func testExamParentGroupExtraction() {
+        XCTAssertEqual(ExamItem.extractParentGroup("ИПБ-25-1"), "ИПБ-25")
+        XCTAssertEqual(ExamItem.extractParentGroup("ИВБ-24-2"), "ИВБ-24")
+        XCTAssertNil(ExamItem.extractParentGroup("ИПБ-25"))
+        XCTAssertNil(ExamItem.extractParentGroup("ИПБ-25-а"))
+        XCTAssertNil(ExamItem.extractParentGroup(""))
+    }
+
+    func testExamParserRightToLeftAndEdgeCases() {
+        let parser = ExamParser.shared
+
+        // Standard group exam with multi-word subject + teacher + room
+        let standard = parser.parseCell(
+            raw: "Высшая математика и статистика Экзамен Петров П. П. 1-204",
+            isoDate: "2027-01-15",
+            lessonNumber: 2,
+            colName: "ИВБ-24",
+            source: ExamItem.sourceGroup,
+            studyForm: ExamItem.studyFormFulltime
+        )
+        XCTAssertEqual(standard?.subjectName, "Высшая математика и статистика")
+        XCTAssertEqual(standard?.examType, ExamItem.typeExam)
+        XCTAssertEqual(standard?.teacherName, "Петров П.П.")
+        XCTAssertEqual(standard?.room, "1-204")
+        XCTAssertEqual(standard?.groupName, "ИВБ-24")
+
+        // False-positive "защита" inside subject name
+        let defenseInSubject = parser.parseCell(
+            raw: "ИПБ-25 Тепловая защита и системы охлаждения ГТД Экзамен Иванов И. И. Г-516",
+            isoDate: "2027-01-16",
+            lessonNumber: 1,
+            colName: "ИПБ-25",
+            source: ExamItem.sourceGroup,
+            studyForm: ExamItem.studyFormFulltime
+        )
+        XCTAssertEqual(defenseInSubject?.subjectName, "Тепловая защита и системы охлаждения ГТД")
+        XCTAssertEqual(defenseInSubject?.examType, ExamItem.typeExam)
+        XCTAssertEqual(defenseInSubject?.teacherName, "Иванов И.И.")
+        XCTAssertEqual(defenseInSubject?.room, "Г-516")
+
+        // Exam type normalization
+        let diffCredit = parser.parseCell(
+            raw: "Практика Диф. зачёт Сидоров С.С. Г-101",
+            isoDate: "2027-01-17",
+            lessonNumber: 1,
+            colName: "ИПБ-25",
+            source: ExamItem.sourceGroup,
+            studyForm: ExamItem.studyFormFulltime
+        )
+        XCTAssertEqual(diffCredit?.examType, ExamItem.typeCredit)
+
+        let credit = parser.parseCell(
+            raw: "Философия Зачет Смирнов А.А. 2-105",
+            isoDate: "2027-01-18",
+            lessonNumber: 1,
+            colName: "ИПБ-25",
+            source: ExamItem.sourceGroup,
+            studyForm: ExamItem.studyFormFulltime
+        )
+        XCTAssertEqual(credit?.examType, ExamItem.typeCredit)
+
+        let defense = parser.parseCell(
+            raw: "Курсовой проект Защита Орлов О.О. Г-301",
+            isoDate: "2027-01-19",
+            lessonNumber: 1,
+            colName: "ИПБ-25",
+            source: ExamItem.sourceGroup,
+            studyForm: ExamItem.studyFormFulltime
+        )
+        XCTAssertEqual(defense?.examType, ExamItem.typeDefense)
+
+        let consultation = parser.parseCell(
+            raw: "Физика Консультация Иванов И.И. Г-202",
+            isoDate: "2027-01-20",
+            lessonNumber: 3,
+            colName: "ИПБ-25",
+            source: ExamItem.sourceGroup,
+            studyForm: ExamItem.studyFormFulltime
+        )
+        XCTAssertEqual(consultation?.examType, ExamItem.typeConsultation)
+
+        // Teacher sheet group extraction including trailing "К" token
+        let teacherCell = parser.parseCell(
+            raw: "ИПБ-25-1 ИПБ-25-2 К Физика Экзамен Иванов И.И. 1-204",
+            isoDate: "2027-01-21",
+            lessonNumber: 2,
+            colName: "Иванов И.И.",
+            source: ExamItem.sourceTeacher,
+            studyForm: ExamItem.studyFormFulltime
+        )
+        XCTAssertEqual(teacherCell?.groupName, "ИПБ-25-1")
+        XCTAssertEqual(teacherCell?.teacherName, "Иванов И.И.")
+        XCTAssertEqual(teacherCell?.subjectName, "Физика")
+        XCTAssertEqual(teacherCell?.examType, ExamItem.typeExam)
+        XCTAssertEqual(teacherCell?.room, "1-204")
+
+        // Consecutive slot merging & gap split
+        let slot1 = ExamItem(date: "2027-01-22", lessonStart: 1, groupName: "ИПБ-25", teacherName: "Иванов И.И.", subjectName: "Физика", examType: ExamItem.typeExam, room: "Г-100")
+        let slot2 = ExamItem(date: "2027-01-22", lessonStart: 2, groupName: "ИПБ-25", teacherName: "Иванов И.И.", subjectName: "Физика", examType: ExamItem.typeExam, room: "Г-100")
+        let slot3 = ExamItem(date: "2027-01-22", lessonStart: 3, groupName: "ИПБ-25", teacherName: "Иванов И.И.", subjectName: "Физика", examType: ExamItem.typeExam, room: "Г-100")
+        let mergedConsecutive = parser.deduplicateAndMerge([slot3, slot1, slot2])
+        XCTAssertEqual(mergedConsecutive.count, 1)
+        XCTAssertEqual(mergedConsecutive[0].lessonStart, 1)
+        XCTAssertEqual(mergedConsecutive[0].lessonEnd, 3)
+
+        let slot4 = ExamItem(date: "2027-01-22", lessonStart: 4, groupName: "ИПБ-25", teacherName: "Иванов И.И.", subjectName: "Физика", examType: ExamItem.typeExam, room: "Г-100")
+        let splitGap = parser.deduplicateAndMerge([slot1, slot2, slot4])
+        XCTAssertEqual(splitGap.count, 2)
+        XCTAssertEqual(splitGap[0].lessonStart, 1)
+        XCTAssertEqual(splitGap[0].lessonEnd, 2)
+        XCTAssertEqual(splitGap[1].lessonStart, 4)
+        XCTAssertEqual(splitGap[1].lessonEnd, 4)
+
+        // Fulltime / parttime deduplication keeps fulltime regardless of input order
+        let parttime = ExamItem(date: "2027-01-23", lessonStart: 1, groupName: "ИПБ-25", teacherName: "Иванов И.И.", subjectName: "Математика", examType: ExamItem.typeExam, room: "Г-200", studyForm: ExamItem.studyFormParttime)
+        let fulltime = ExamItem(date: "2027-01-23", lessonStart: 1, groupName: "ИПБ-25", teacherName: "Иванов И.И.", subjectName: "Математика", examType: ExamItem.typeExam, room: "Г-200", studyForm: ExamItem.studyFormFulltime)
+        let deduped = parser.deduplicateAndMerge([parttime, fulltime])
+        XCTAssertEqual(deduped.count, 1)
+        XCTAssertEqual(deduped[0].studyForm, ExamItem.studyFormFulltime)
+
+        // Excel serial date conversion (1900 & 1904 systems)
+        XCTAssertEqual(XLSXReader.excelSerialToISODate(46398, date1904: false), "2027-01-11")
+        XCTAssertEqual(XLSXReader.excelSerialToISODate(44936, date1904: true), "2027-01-11")
+    }
+
+    func testExamURLDiscoveryFromHTML() {
+        let html = """
+        <html><body>
+          <a href="/upload/iblock/fzo/Raspisanie-FZO-2026.xlsx">ФЗО</a>
+          <a href="/upload/iblock/full/Raspisanie-osenney-sessii-2026.xlsx">Очная</a>
+        </body></html>
+        """
+        let urls = NetworkService.shared.extractExamURLs(from: html)
+        XCTAssertEqual(urls.fulltime?.absoluteString, "https://www.rsatu.ru/upload/iblock/full/Raspisanie-osenney-sessii-2026.xlsx")
+        XCTAssertEqual(urls.parttime?.absoluteString, "https://www.rsatu.ru/upload/iblock/fzo/Raspisanie-FZO-2026.xlsx")
+
+        let fallbackHtml = """
+        <html><body>
+          <a href="/upload/iblock/other/schedule_2026.xlsx">Другой файл</a>
+          <a href="/upload/iblock/z/zaoch-2026.xlsx">Заочное</a>
+        </body></html>
+        """
+        let fallbackURLs = NetworkService.shared.extractExamURLs(from: fallbackHtml)
+        XCTAssertEqual(fallbackURLs.fulltime?.absoluteString, "https://www.rsatu.ru/upload/iblock/other/schedule_2026.xlsx")
+        XCTAssertEqual(fallbackURLs.parttime?.absoluteString, "https://www.rsatu.ru/upload/iblock/z/zaoch-2026.xlsx")
+    }
+
+    func testExamDiffComputerAndNotificationFormatting() {
+        let unchanged = ExamItem(date: "2027-01-11", lessonStart: 1, groupName: "ИПБ-25", teacherName: "Иванов И.И.", subjectName: "Матан", examType: ExamItem.typeExam, room: "Г-101")
+        let oldModified = ExamItem(date: "2027-01-13", lessonStart: 2, groupName: "ИПБ-25", teacherName: "Петров П.П.", subjectName: "Физика", examType: ExamItem.typeExam, room: "1-201")
+        let newModified = ExamItem(date: "2027-01-14", lessonStart: 3, groupName: "ИПБ-25", teacherName: "Петров П.П.", subjectName: "Физика", examType: ExamItem.typeExam, room: "1-305")
+        let removed = ExamItem(date: "2027-01-15", lessonStart: 1, groupName: "ИПБ-25", teacherName: "Сидоров С.С.", subjectName: "История", examType: ExamItem.typeCredit, room: "2-102")
+        let added = ExamItem(date: "2027-01-18", lessonStart: 2, groupName: "ИПБ-25", teacherName: "Кузнецов К.К.", subjectName: "Алгоритмы", examType: ExamItem.typeExam, room: "Г-404")
+
+        let changes = ExamDiffComputer.findExamChanges(
+            oldExams: [unchanged, oldModified, removed],
+            newExams: [unchanged, newModified, added]
+        )
+        XCTAssertEqual(changes.count, 3)
+        XCTAssertTrue(changes.contains { $0.type == .modified && $0.newExam?.subjectName == "Физика" })
+        XCTAssertTrue(changes.contains { $0.type == .removed && $0.oldExam?.subjectName == "История" })
+        XCTAssertTrue(changes.contains { $0.type == .added && $0.newExam?.subjectName == "Алгоритмы" })
+        XCTAssertFalse(changes.contains { $0.oldExam?.subjectName == "Матан" || $0.newExam?.subjectName == "Матан" })
+
+        let modLine = ExamDiffComputer.formatExamChangeEntry(ExamChange(type: .modified, oldExam: oldModified, newExam: newModified))
+        XCTAssertEqual(modLine, "⇄ Сессия: Физика (Экзамен) — 13.01, 2 пара · ауд. 1-201 → 14.01, 3 пара · ауд. 1-305")
+
+        let addLine = ExamDiffComputer.formatExamChangeEntry(ExamChange(type: .added, newExam: added))
+        XCTAssertEqual(addLine, "+ Сессия: 18.01, 2 пара: Алгоритмы (Экзамен · ауд. Г-404)")
+
+        let remLine = ExamDiffComputer.formatExamChangeEntry(ExamChange(type: .removed, oldExam: removed))
+        XCTAssertEqual(remLine, "− Сессия: 15.01, 1 пара: История (Зачет · ауд. 2-102) (отменён)")
+
+        let notif = ExamDiffComputer.formatNotificationBody(selectionName: "ИПБ-25", scheduleDiff: nil, examChanges: changes)
+        XCTAssertEqual(notif?.title, "Изменения в сессии · ИПБ-25")
+        XCTAssertTrue(notif?.body.contains("⇄ Сессия:") == true)
+        XCTAssertTrue(notif?.body.contains("+ Сессия:") == true)
+        XCTAssertTrue(notif?.body.contains("− Сессия:") == true)
+    }
+
+    func testExamUpcomingCountdownAndRepositorySubgroupFallback() {
+        let today = DateUtils.isoDateFormatter.date(from: "2027-01-11")!
+        let past = ExamItem(date: "2027-01-05", lessonStart: 1, groupName: "ИПБ-25", teacherName: "А", subjectName: "Прошлый")
+        let examToday = ExamItem(date: "2027-01-11", lessonStart: 1, groupName: "ИПБ-25-1", teacherName: "Б", subjectName: "Сегодняшний")
+        let examTomorrow = ExamItem(date: "2027-01-12", lessonStart: 2, groupName: "ИПБ-25", teacherName: "В", subjectName: "Завтрашний")
+        let examInFour = ExamItem(date: "2027-01-15", lessonStart: 3, groupName: "ИПБ-25", teacherName: "Г", subjectName: "Через 4 дня")
+
+        XCTAssertEqual(ExamItem.countUpcomingExams([past, examToday, examTomorrow], today: today), 2)
+        XCTAssertEqual(ExamItem.formatUpcomingPillText([past, examToday, examTomorrow], today: today), "🎓 Сессия · сегодня")
+        XCTAssertEqual(ExamItem.formatUpcomingPillText([past, examTomorrow, examInFour], today: today), "🎓 Сессия · завтра")
+        XCTAssertEqual(ExamItem.formatUpcomingPillText([past, examInFour], today: today), "🎓 Сессия · через 4 дн.")
+        XCTAssertNil(ExamItem.formatUpcomingPillText([past], today: today))
+
+        // Repository subgroup -> parent group fallback + deduplication
+        let repo = ScheduleRepository.shared
+        let prevExams = repo.exams
+        defer { repo.replaceExams(prevExams) }
+
+        let duplicateParent = ExamItem(date: "2027-01-11", lessonStart: 1, groupName: "ИПБ-25", teacherName: "Б", subjectName: "Сегодняшний")
+        let otherGroup = ExamItem(date: "2027-01-11", lessonStart: 1, groupName: "АВБ-24", teacherName: "Д", subjectName: "Чужой")
+        repo.replaceExams([examToday, duplicateParent, examTomorrow, otherGroup])
+
+        let fetched = repo.getExams(forGroup: "ИПБ-25-1")
+        XCTAssertEqual(fetched.count, 2)
+        XCTAssertEqual(fetched.map(\.subjectName), ["Сегодняшний", "Завтрашний"])
     }
 }

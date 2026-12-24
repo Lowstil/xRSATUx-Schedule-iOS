@@ -62,6 +62,8 @@ public final class ScheduleViewModel: ObservableObject {
     @Published public var showScheduleDiffSheet: Bool = false
     @Published public private(set) var warningsBySubject: [String: String] = [:]
     @Published public private(set) var pendingNotesCount: Int = 0
+    @Published public private(set) var upcomingExamsCount: Int = 0
+    @Published public private(set) var sessionPillText: String? = nil
     @Published public var viewMode: ScheduleViewMode {
         didSet {
             UserDefaults.standard.set(viewMode.rawValue, forKey: Constants.prefViewMode)
@@ -118,6 +120,7 @@ public final class ScheduleViewModel: ObservableObject {
         self.isSyncingPageIndex = false
 
         loadSchedule()
+        refreshSessionSummary()
         startLiveTimer()
         bindRepository()
         Task {
@@ -302,6 +305,13 @@ public final class ScheduleViewModel: ObservableObject {
             }
             .store(in: &cancellables)
 
+        repository.$exams
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.refreshSessionSummary()
+            }
+            .store(in: &cancellables)
+
         NotificationCenter.default.publisher(for: NSNotification.Name("AttendanceChanged"))
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -342,6 +352,7 @@ public final class ScheduleViewModel: ObservableObject {
                     self.isGroup = nextIsGroup
                     self.clearWeekCache()
                     self.loadSchedule()
+                    self.refreshSessionSummary()
                 }
             }
             .store(in: &cancellables)
@@ -373,6 +384,20 @@ public final class ScheduleViewModel: ObservableObject {
 
         clearWeekCache()
         loadSchedule()
+        refreshSessionSummary()
+    }
+
+    public func refreshSessionSummary() {
+        guard !selectedName.isEmpty else {
+            if upcomingExamsCount != 0 { upcomingExamsCount = 0 }
+            if sessionPillText != nil { sessionPillText = nil }
+            return
+        }
+        let targetExams = repository.getExams(for: selectedName, isGroup: isGroup)
+        let count = ExamItem.countUpcomingExams(targetExams)
+        let pill = ExamItem.formatUpcomingPillText(targetExams)
+        if upcomingExamsCount != count { upcomingExamsCount = count }
+        if sessionPillText != pill { sessionPillText = pill }
     }
 
     public func loadSchedule() {
@@ -406,6 +431,7 @@ public final class ScheduleViewModel: ObservableObject {
             self.weekCalculator = WeekCalculator(semesterStartDate: SemesterManager.loadSemesterStart(for: activeSemester))
             clearWeekCache()
             loadSchedule()
+            refreshSessionSummary()
             HapticsService.shared.notification(.success)
         } catch {
             self.errorMessage = "Не удалось обновить: \(error.localizedDescription)"

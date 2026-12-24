@@ -1,6 +1,28 @@
 import Foundation
 import zlib
 
+internal enum XLSXCellValue: Equatable {
+    case string(String)
+    case number(Double)
+
+    var displayString: String {
+        switch self {
+        case .string(let s):
+            return s
+        case .number(let d):
+            if d.isFinite && d == floor(d) && abs(d) < Double(Int64.max) {
+                return String(Int64(d))
+            }
+            return String(d)
+        }
+    }
+}
+
+internal struct XLSXSheetEntry {
+    let name: String
+    let path: String
+}
+
 public final class ZIPArchive {
     public struct Entry {
         public let name: String
@@ -214,84 +236,271 @@ public final class XLSXReader {
         )
     }
     
+    // MARK: - XML Helpers
+    internal func decodeXMLEntities(_ text: String) -> String {
+        return text
+            .replacingOccurrences(of: "&#xA;", with: "\n")
+            .replacingOccurrences(of: "&#xa;", with: "\n")
+            .replacingOccurrences(of: "&#xD;", with: "\r")
+            .replacingOccurrences(of: "&#xd;", with: "\r")
+            .replacingOccurrences(of: "&#10;", with: "\n")
+            .replacingOccurrences(of: "&#13;", with: "\r")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&apos;", with: "'")
+            .replacingOccurrences(of: "&amp;", with: "&")
+    }
+
+    internal static func excelSerialToISODate(_ serial: Double, date1904: Bool) -> String? {
+        guard serial.isFinite else { return nil }
+        let wholeDays = Int(floor(serial))
+        let baseComps: DateComponents
+        if date1904 {
+            baseComps = DateComponents(year: 1904, month: 1, day: 1)
+        } else if wholeDays >= 60 {
+            baseComps = DateComponents(year: 1899, month: 12, day: 30)
+        } else if wholeDays >= 1 {
+            baseComps = DateComponents(year: 1899, month: 12, day: 31)
+        } else {
+            return nil
+        }
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        guard let baseDate = calendar.date(from: baseComps),
+              let resultDate = calendar.date(byAdding: .day, value: wholeDays, to: baseDate) else {
+            return nil
+        }
+
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: resultDate)
+    }
+
     // MARK: - Parse Shared Strings
-    private func parseSharedStrings(archive: ZIPArchive) -> [String] {
+    internal func parseSharedStrings(archive: ZIPArchive) -> [String] {
         guard let data = archive.extract(filename: "xl/sharedStrings.xml"),
               let xml = String(data: data, encoding: .utf8) else {
             return []
         }
-        
+
         var results: [String] = []
-        let siRegex = try? NSRegularExpression(pattern: "<si>(.*?)</si>", options: [.dotMatchesLineSeparators])
+        let siRegex = try? NSRegularExpression(pattern: "<si[^>]*>(.*?)</si>", options: [.dotMatchesLineSeparators])
         let tRegex = try? NSRegularExpression(pattern: "<t[^>]*>(.*?)</t>", options: [.dotMatchesLineSeparators])
         let nsXml = xml as NSString
-        
+
         let siMatches = siRegex?.matches(in: xml, range: NSRange(location: 0, length: nsXml.length)) ?? []
         for siMatch in siMatches {
             let siContent = nsXml.substring(with: siMatch.range(at: 1))
             let nsSi = siContent as NSString
             let tMatches = tRegex?.matches(in: siContent, range: NSRange(location: 0, length: nsSi.length)) ?? []
-            
+
             var text = ""
             for tm in tMatches {
                 text += nsSi.substring(with: tm.range(at: 1))
             }
-            // Decode common XML entities
-            text = text.replacingOccurrences(of: "&amp;", with: "&")
-                .replacingOccurrences(of: "&lt;", with: "<")
-                .replacingOccurrences(of: "&gt;", with: ">")
-                .replacingOccurrences(of: "&quot;", with: "\"")
-                .replacingOccurrences(of: "&apos;", with: "'")
-            results.append(text)
+            results.append(decodeXMLEntities(text))
         }
-        
+
         return results
     }
-    
-    // MARK: - Resolve Sheet Names to Files
-    private func resolveSheetFiles(archive: ZIPArchive) -> (groups: String?, teachers: String?) {
+
+    internal func isDate1904(archive: ZIPArchive) -> Bool {
         guard let wbData = archive.extract(filename: "xl/workbook.xml"),
               let wbXml = String(data: wbData, encoding: .utf8) else {
-            return ("xl/worksheets/sheet1.xml", "xl/worksheets/sheet3.xml")
+            return false
         }
-        
-        // Read relationships: xl/_rels/workbook.xml.rels
+        let wbPrRegex = try? NSRegularExpression(pattern: "<workbookPr\\b[^>]*>", options: [.caseInsensitive])
+        let date1904Regex = try? NSRegularExpression(pattern: "date1904\\s*=\\s*[\"'](1|true)[\"']", options: [.caseInsensitive])
+        let nsWb = wbXml as NSString
+        guard let match = wbPrRegex?.firstMatch(in: wbXml, range: NSRange(location: 0, length: nsWb.length)) else {
+            return false
+        }
+        let tag = nsWb.substring(with: match.range)
+        let nsTag = tag as NSString
+        return date1904Regex?.firstMatch(in: tag, range: NSRange(location: 0, length: nsTag.length)) != nil
+    }
+
+    // MARK: - Resolve Sheet Names to Files
+    internal func resolveOrderedSheets(archive: ZIPArchive) -> [XLSXSheetEntry] {
+        guard let wbData = archive.extract(filename: "xl/workbook.xml"),
+              let wbXml = String(data: wbData, encoding: .utf8) else {
+            return []
+        }
+
+        let attrRegex: (String) -> NSRegularExpression? = { attrName in
+            try? NSRegularExpression(pattern: "(?:^|\\s)\(attrName)=[\"']([^\"']+)[\"']", options: [])
+        }
+        let idAttrRegex = attrRegex("Id")
+        let targetAttrRegex = attrRegex("Target")
+        let nameAttrRegex = attrRegex("name")
+        let rIdAttrRegex = attrRegex("r:id")
+
+        func extractAttr(_ regex: NSRegularExpression?, from tag: String) -> String? {
+            guard let regex else { return nil }
+            let ns = tag as NSString
+            guard let match = regex.firstMatch(in: tag, range: NSRange(location: 0, length: ns.length)) else {
+                return nil
+            }
+            return ns.substring(with: match.range(at: 1))
+        }
+
         var rIdToTarget: [String: String] = [:]
         if let relData = archive.extract(filename: "xl/_rels/workbook.xml.rels"),
            let relXml = String(data: relData, encoding: .utf8) {
-            let relRegex = try? NSRegularExpression(pattern: "<Relationship [^>]*Id=[\"']([^\"']+)[\"'][^>]*Target=[\"']([^\"']+)[\"']", options: [])
+            let relRegex = try? NSRegularExpression(pattern: "<Relationship\\b[^>]*>", options: [])
             let nsRel = relXml as NSString
             let matches = relRegex?.matches(in: relXml, range: NSRange(location: 0, length: nsRel.length)) ?? []
             for m in matches {
-                let id = nsRel.substring(with: m.range(at: 1))
-                var target = nsRel.substring(with: m.range(at: 2))
-                if !target.starts(with: "xl/") {
+                let tag = nsRel.substring(with: m.range)
+                guard let id = extractAttr(idAttrRegex, from: tag),
+                      var target = extractAttr(targetAttrRegex, from: tag) else {
+                    continue
+                }
+                while target.hasPrefix("/") {
+                    target.removeFirst()
+                }
+                if !target.hasPrefix("xl/") {
                     target = "xl/" + target
                 }
                 rIdToTarget[id] = target
             }
         }
-        
-        let sheetRegex = try? NSRegularExpression(pattern: "<sheet [^>]*name=[\"']([^\"']+)[\"'][^>]*r:id=[\"']([^\"']+)[\"']", options: [])
+
+        let sheetRegex = try? NSRegularExpression(pattern: "<sheet\\b[^>]*>", options: [])
         let nsWb = wbXml as NSString
         let sheetMatches = sheetRegex?.matches(in: wbXml, range: NSRange(location: 0, length: nsWb.length)) ?? []
-        
+
+        var sheets: [XLSXSheetEntry] = []
+        for sm in sheetMatches {
+            let tag = nsWb.substring(with: sm.range)
+            guard let rawName = extractAttr(nameAttrRegex, from: tag),
+                  let rId = extractAttr(rIdAttrRegex, from: tag),
+                  let targetFile = rIdToTarget[rId],
+                  !targetFile.isEmpty else {
+                continue
+            }
+            sheets.append(XLSXSheetEntry(name: decodeXMLEntities(rawName), path: targetFile))
+        }
+        return sheets
+    }
+
+    private func resolveSheetFiles(archive: ZIPArchive) -> (groups: String?, teachers: String?) {
+        let sheets = resolveOrderedSheets(archive: archive)
+        guard !sheets.isEmpty else {
+            return ("xl/worksheets/sheet1.xml", "xl/worksheets/sheet3.xml")
+        }
+
         var groupFile: String? = nil
         var teacherFile: String? = nil
-        
-        for sm in sheetMatches {
-            let name = nsWb.substring(with: sm.range(at: 1)).lowercased()
-            let rId = nsWb.substring(with: sm.range(at: 2))
-            let targetFile = rIdToTarget[rId] ?? ""
-            
+
+        for sheet in sheets {
+            let name = sheet.name.lowercased()
             if name.contains("групп") && !name.contains("преподават") && !name.contains("помещен") {
-                groupFile = targetFile
+                groupFile = sheet.path
             } else if name.contains("преподават") {
-                teacherFile = targetFile
+                teacherFile = sheet.path
             }
         }
-        
+
         return (groupFile ?? "xl/worksheets/sheet1.xml", teacherFile ?? "xl/worksheets/sheet3.xml")
+    }
+
+    internal func parseRawWorksheetRows(
+        xml: String,
+        sharedStrings: [String]
+    ) -> [(rowNum: Int, cells: [Int: XLSXCellValue])] {
+        let nsXml = xml as NSString
+        let rowRegex = try? NSRegularExpression(pattern: "<row\\b([^>]*)>(.*?)</row>", options: [.dotMatchesLineSeparators])
+        let rowNumRegex = try? NSRegularExpression(pattern: "(?:^|\\s)r=[\"'](\\d+)[\"']", options: [])
+        let cellRegex = try? NSRegularExpression(pattern: "<c\\b([^>]*?)(?:/>|>(.*?)</c>)", options: [.dotMatchesLineSeparators])
+        let cellRefRegex = try? NSRegularExpression(pattern: "(?:^|\\s)r=[\"']([A-Za-z]+)\\d+[\"']", options: [])
+        let cellTypeRegex = try? NSRegularExpression(pattern: "(?:^|\\s)t=[\"']([^\"']+)[\"']", options: [])
+        let vRegex = try? NSRegularExpression(pattern: "<v[^>]*>(.*?)</v>", options: [.dotMatchesLineSeparators])
+        let tRegex = try? NSRegularExpression(pattern: "<t[^>]*>(.*?)</t>", options: [.dotMatchesLineSeparators])
+
+        func firstCapture(_ regex: NSRegularExpression?, in text: String) -> String? {
+            guard let regex else { return nil }
+            let ns = text as NSString
+            guard let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else {
+                return nil
+            }
+            return ns.substring(with: match.range(at: 1))
+        }
+
+        var rows: [(rowNum: Int, cells: [Int: XLSXCellValue])] = []
+        var fallbackRowNum = 1
+        let rowMatches = rowRegex?.matches(in: xml, range: NSRange(location: 0, length: nsXml.length)) ?? []
+
+        for rm in rowMatches {
+            let rowAttrs = nsXml.substring(with: rm.range(at: 1))
+            let rowNum = firstCapture(rowNumRegex, in: rowAttrs).flatMap(Int.init) ?? fallbackRowNum
+            fallbackRowNum = rowNum + 1
+
+            let rowContent = nsXml.substring(with: rm.range(at: 2))
+            let nsRow = rowContent as NSString
+            let cMatches = cellRegex?.matches(in: rowContent, range: NSRange(location: 0, length: nsRow.length)) ?? []
+            var cells: [Int: XLSXCellValue] = [:]
+            var nextColIdx = 0
+
+            for cm in cMatches {
+                let contentRange = cm.range(at: 2)
+                if contentRange.location == NSNotFound {
+                    nextColIdx += 1
+                    continue
+                }
+
+                let cellAttrs = nsRow.substring(with: cm.range(at: 1))
+                let cellContent = nsRow.substring(with: contentRange)
+                let colIdx: Int
+                if let colLetters = firstCapture(cellRefRegex, in: cellAttrs) {
+                    colIdx = colNameToIndex(colLetters)
+                } else {
+                    colIdx = nextColIdx
+                }
+                nextColIdx = colIdx + 1
+
+                let cellType = firstCapture(cellTypeRegex, in: cellAttrs)
+                switch cellType {
+                case "s":
+                    if let valStr = firstCapture(vRegex, in: cellContent),
+                       let valIdx = Int(valStr.trimmingCharacters(in: .whitespacesAndNewlines)),
+                       valIdx >= 0 && valIdx < sharedStrings.count {
+                        cells[colIdx] = .string(sharedStrings[valIdx])
+                    }
+                case "inlineStr":
+                    let nsCell = cellContent as NSString
+                    let tMatches = tRegex?.matches(in: cellContent, range: NSRange(location: 0, length: nsCell.length)) ?? []
+                    var text = ""
+                    for tm in tMatches {
+                        text += nsCell.substring(with: tm.range(at: 1))
+                    }
+                    if !text.isEmpty {
+                        cells[colIdx] = .string(decodeXMLEntities(text))
+                    }
+                case "str":
+                    if let rawVal = firstCapture(vRegex, in: cellContent) {
+                        cells[colIdx] = .string(decodeXMLEntities(rawVal))
+                    }
+                default:
+                    if let rawVal = firstCapture(vRegex, in: cellContent) {
+                        let decoded = decodeXMLEntities(rawVal).trimmingCharacters(in: .whitespacesAndNewlines)
+                        if let number = Double(decoded) {
+                            cells[colIdx] = .number(number)
+                        } else if !decoded.isEmpty {
+                            cells[colIdx] = .string(decoded)
+                        }
+                    }
+                }
+            }
+            rows.append((rowNum: rowNum, cells: cells))
+        }
+
+        return rows
     }
     
     // MARK: - Parse Worksheet XML
@@ -467,9 +676,10 @@ public final class XLSXReader {
         )
     }
     
-    private func colNameToIndex(_ colName: String) -> Int {
+    internal func colNameToIndex(_ colName: String) -> Int {
         var index = 0
-        for scalar in colName.unicodeScalars {
+        for scalar in colName.uppercased().unicodeScalars {
+            guard scalar.value >= 65 && scalar.value <= 90 else { continue }
             index = index * 26 + (Int(scalar.value) - 64)
         }
         return index - 1

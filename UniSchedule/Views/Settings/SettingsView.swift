@@ -19,6 +19,7 @@ public struct SettingsView: View {
     @State private var showingFinderSheet = false
     @State private var showingDiffSheet = false
     @State private var showingBellSheet = false
+    @State private var showingSessionSheet = false
     @State private var showingExcludedSheet = false
     @State private var exportTarget: SettingsExportTarget? = nil
     @State private var showingClearDataDialog = false
@@ -66,18 +67,12 @@ public struct SettingsView: View {
 
                                 Spacer(minLength: 8)
 
-                                Button(action: {
+                                Button("Сменить") {
                                     HapticsService.shared.selection()
                                     showingSelectionSheet = true
-                                }) {
-                                    Text("Сменить")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundColor(.accentColor)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 8)
-                                        .liquidGlassCapsule(tint: .accentColor, reducedTransparency: viewModel.reducedTransparency)
                                 }
-                                .buttonStyle(.plain)
+                                .font(.subheadline.weight(.semibold))
+                                .buttonStyle(GlassButtonStyle(variant: .secondary, reducedTransparency: viewModel.reducedTransparency))
                             }
                         }
 
@@ -117,6 +112,32 @@ public struct SettingsView: View {
                                         Text("Расписание звонков")
                                             .font(.subheadline.weight(.medium))
                                             .foregroundColor(.primary)
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.bold())
+                                            .foregroundColor(.secondary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+
+                                Divider().opacity(0.25)
+
+                                Button(action: {
+                                    HapticsService.shared.selection()
+                                    showingSessionSheet = true
+                                }) {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "graduationcap.circle.fill")
+                                            .foregroundColor(.uniPurple)
+                                            .font(.title3)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("Сессия и экзамены")
+                                                .font(.subheadline.weight(.medium))
+                                                .foregroundColor(.primary)
+                                            Text(viewModel.examsLastUpdatedFormatted)
+                                                .font(.caption)
+                                                .foregroundColor(.secondary)
+                                        }
                                         Spacer()
                                         Image(systemName: "chevron.right")
                                             .font(.caption.bold())
@@ -480,6 +501,10 @@ public struct SettingsView: View {
                                     Text(viewModel.lastUpdatedFormatted)
                                         .font(.caption)
                                         .foregroundColor(.secondary)
+
+                                    Text(viewModel.examsLastUpdatedFormatted)
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
                                 }
 
                                 Divider().opacity(0.25)
@@ -551,13 +576,8 @@ public struct SettingsView: View {
                                         Image(systemName: "arrow.up.right.square")
                                             .font(.caption.bold())
                                     }
-                                    .foregroundColor(.uniNextSky)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 10)
-                                    .frame(maxWidth: .infinity)
-                                    .liquidGlassCapsule(tint: .uniNextSky, reducedTransparency: viewModel.reducedTransparency)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(GlassButtonStyle(variant: .primary, fullWidth: true, reducedTransparency: viewModel.reducedTransparency))
                             }
                         }
                     }
@@ -600,6 +620,17 @@ public struct SettingsView: View {
             }
             .sheet(isPresented: $showingBellSheet) {
                 BellScheduleSheet(clockState: ScheduleClock.compute(for: Date(), scheduleLessons: []))
+            }
+            .sheet(isPresented: $showingSessionSheet) {
+                SessionScheduleSheet(
+                    targetName: viewModel.currentSelectionName,
+                    isGroup: viewModel.currentSelectionIsGroup,
+                    onOpenFreeRooms: { _ in
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            showingFinderSheet = true
+                        }
+                    }
+                )
             }
             .sheet(item: $exportTarget) { target in
                 ExportScheduleSheet(
@@ -718,36 +749,23 @@ public struct SettingsView: View {
                 }
 
                 HStack(spacing: 10) {
-                    Button(action: {
+                    Button("Отмена") {
                         HapticsService.shared.selection()
                         withAnimation(.easeOut(duration: 0.2)) {
                             showingClearDataDialog = false
                         }
-                    }) {
-                        Text("Отмена")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundColor(.primary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .liquidGlassCapsule(reducedTransparency: viewModel.reducedTransparency)
                     }
-                    .buttonStyle(.plain)
+                    .font(.subheadline.weight(.semibold))
+                    .buttonStyle(GlassButtonStyle(variant: .secondary, fullWidth: true, reducedTransparency: viewModel.reducedTransparency))
 
-                    Button(action: {
+                    Button("Удалить") {
                         viewModel.clearAllData()
                         withAnimation(.easeOut(duration: 0.2)) {
                             showingClearDataDialog = false
                         }
-                    }) {
-                        Text("Удалить")
-                            .font(.subheadline.bold())
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(Color.uniRose)
-                            .clipShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .font(.subheadline.bold())
+                    .buttonStyle(GlassButtonStyle(variant: .danger, fullWidth: true, reducedTransparency: viewModel.reducedTransparency))
                 }
             }
             .padding(22)

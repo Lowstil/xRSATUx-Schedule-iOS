@@ -34,6 +34,7 @@ private struct SubjectHubTarget: Identifiable {
 }
 
 private enum MoreAction {
+    case session
     case customEvent
     case compare
     case homework
@@ -47,6 +48,8 @@ public struct MainScheduleView: View {
     @ObservedObject private var repository = ScheduleRepository.shared
     @ObservedObject private var quickActionRouter = QuickActionRouter.shared
     @AppStorage(Constants.prefReducedTransparency) private var reducedTransparency = false
+    @AppStorage(Constants.prefGlassPreset) private var savedPresetId = GlassPreset.default.rawValue
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var pagedIndex: Int? = 0
     @State private var isSyncingScrollFromVM = false
@@ -55,6 +58,7 @@ public struct MainScheduleView: View {
     @State private var showingMoreSheet = false
     @State private var pendingMoreAction: MoreAction? = nil
 
+    @State private var showingSessionSheet = false
     @State private var showingCustomEventSheet = false
     @State private var showingHomeworkHubSheet = false
     @State private var showingBellSheet = false
@@ -75,6 +79,10 @@ public struct MainScheduleView: View {
     @State private var subjectHubTarget: SubjectHubTarget? = nil
 
     public init() {}
+
+    private var activeAccent: Color {
+        GlassPreset.fromId(savedPresetId).accentColor(for: colorScheme)
+    }
 
     private var todayPillTitle: String {
         let now = Date()
@@ -99,6 +107,33 @@ public struct MainScheduleView: View {
                 VStack(spacing: 6) {
                     // Android 1:1 top bar: two-line target capsule on left + Today pill on right
                     topBar
+
+                    // Compact session summary pill
+                    if let pill = viewModel.sessionPillText {
+                        Button(action: {
+                            HapticsService.shared.selection()
+                            showingSessionSheet = true
+                        }) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "graduationcap.fill")
+                                    .font(.caption.bold())
+                                Text(pill)
+                                    .font(.caption.bold().monospacedDigit())
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2.bold())
+                                    .opacity(0.75)
+                            }
+                            .foregroundColor(activeAccent)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .liquidGlassCapsule(tint: activeAccent, reducedTransparency: reducedTransparency)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal)
+                    }
 
                     // Updating / Error Banner
                     if repository.isUpdating {
@@ -289,8 +324,10 @@ public struct MainScheduleView: View {
             .sheet(isPresented: $showingMoreSheet, onDismiss: handlePendingMoreAction) {
                 MoreActionsSheet(
                     pendingNotesCount: viewModel.pendingNotesCount,
+                    upcomingExamsCount: viewModel.upcomingExamsCount,
                     isUpdating: repository.isUpdating,
                     hasScheduleDiff: repository.lastScheduleDiff?.isEmpty == false,
+                    onSessionSchedule: { pendingMoreAction = .session },
                     onCustomEvent: { pendingMoreAction = .customEvent },
                     onCompareGroups: { pendingMoreAction = .compare },
                     onHomeworkHub: { pendingMoreAction = .homework },
@@ -300,6 +337,26 @@ public struct MainScheduleView: View {
                         Task { await viewModel.refresh() }
                     },
                     onSettings: { pendingMoreAction = .settings }
+                )
+            }
+            .sheet(isPresented: $showingSessionSheet, onDismiss: {
+                if pendingOpenFinderFromBuilding {
+                    pendingOpenFinderFromBuilding = false
+                    let filter = pendingBuildingFilter
+                    pendingBuildingFilter = nil
+                    finderTarget = FinderTarget(teacher: nil, buildingFilter: filter)
+                }
+            }) {
+                SessionScheduleSheet(
+                    targetName: viewModel.selectedName,
+                    isGroup: viewModel.isGroup,
+                    onOpenFreeRooms: { filter in
+                        pendingBuildingFilter = filter
+                        pendingOpenFinderFromBuilding = true
+                    },
+                    onDataRefreshed: {
+                        viewModel.refreshSessionSummary()
+                    }
                 )
             }
             .sheet(isPresented: $showingCustomEventSheet) {
@@ -493,6 +550,8 @@ public struct MainScheduleView: View {
         pendingMoreAction = nil
 
         switch action {
+        case .session:
+            showingSessionSheet = true
         case .customEvent:
             showingCustomEventSheet = true
         case .compare:

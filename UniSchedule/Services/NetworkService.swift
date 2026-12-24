@@ -129,4 +129,78 @@ public final class NetworkService: NSObject, URLSessionDelegate {
         
         try await downloadFile(from: remoteURL, to: cacheURL)
     }
+
+    // MARK: - Session Exams Discovery & Fetch
+    public func extractExamURLs(from html: String) -> (fulltime: URL?, parttime: URL?) {
+        let matches = linkRegex?.matches(in: html, range: NSRange(html.startIndex..., in: html)) ?? []
+        var fulltime: URL? = nil
+        var parttime: URL? = nil
+        var firstNonFzo: URL? = nil
+
+        for match in matches {
+            guard let range = Range(match.range(at: 1), in: html) else { continue }
+            let href = String(html[range])
+            guard let resolved = resolveURL(pageURL: Constants.sessionPageURL, link: href) else { continue }
+            let lower = href.lowercased()
+
+            if lower.contains("fzo") || lower.contains("zaoch") {
+                if parttime == nil {
+                    parttime = resolved
+                }
+            } else {
+                if firstNonFzo == nil {
+                    firstNonFzo = resolved
+                }
+                if fulltime == nil && (lower.contains("sess") || lower.contains("ekzam") || lower.contains("exam")) {
+                    fulltime = resolved
+                }
+            }
+        }
+
+        return (fulltime ?? firstNonFzo, parttime)
+    }
+
+    public func discoverExamURLs() async -> (fulltime: URL?, parttime: URL?) {
+        guard let url = URL(string: Constants.sessionPageURL) else { return (nil, nil) }
+        do {
+            var request = URLRequest(url: url)
+            request.httpMethod = "GET"
+            let (data, response) = try await session.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1251) else {
+                return (nil, nil)
+            }
+            return extractExamURLs(from: html)
+        } catch {
+            print("Error discovering exam URLs: \(error.localizedDescription)")
+            return (nil, nil)
+        }
+    }
+
+    public func fetchExamsFiles(
+        fulltimeCacheURL: URL,
+        parttimeCacheURL: URL
+    ) async -> (fulltime: URL?, parttime: URL?) {
+        let discovered = await discoverExamURLs()
+        let fulltimeURL = discovered.fulltime ?? URL(string: Constants.examsFulltimeFallbackURL)!
+        let parttimeURL = discovered.parttime ?? URL(string: Constants.examsParttimeFallbackURL)!
+
+        var downloadedFulltime: URL? = nil
+        do {
+            try await downloadFile(from: fulltimeURL, to: fulltimeCacheURL)
+            downloadedFulltime = fulltimeCacheURL
+        } catch {
+            print("Fulltime exams fetch failed: \(error.localizedDescription)")
+        }
+
+        var downloadedParttime: URL? = nil
+        do {
+            try await downloadFile(from: parttimeURL, to: parttimeCacheURL)
+            downloadedParttime = parttimeCacheURL
+        } catch {
+            print("Parttime exams fetch failed: \(error.localizedDescription)")
+        }
+
+        return (downloadedFulltime, downloadedParttime)
+    }
 }

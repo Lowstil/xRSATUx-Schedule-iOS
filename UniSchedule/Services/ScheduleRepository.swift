@@ -37,8 +37,13 @@ public final class ScheduleRepository: ObservableObject {
     @Published public private(set) var isUpdating: Bool = false
     @Published public private(set) var updateErrorMessage: String? = nil
     @Published public private(set) var lastScheduleDiff: ScheduleDiffResult? = nil
+    @Published public private(set) var exams: [ExamItem] = []
+    @Published public private(set) var examsLastUpdated: Date? = nil
+    @Published public private(set) var lastExamChanges: [ExamChange] = []
 
     private let userDefaults: UserDefaults
+    private var examsByGroup: [String: [ExamItem]] = [:]
+    private var examsByTeacher: [String: [ExamItem]] = [:]
     private var semesterItems: [SemesterType: [ScheduleItem]] = [:]
     private var semesterGroups: [SemesterType: [String]] = [:]
     private var semesterTeachers: [SemesterType: [String]] = [:]
@@ -92,6 +97,22 @@ public final class ScheduleRepository: ObservableObject {
 
     private var notePhotosDir: URL {
         documentsDir.appendingPathComponent("note_photos", isDirectory: true)
+    }
+
+    private var examsDataFileURL: URL {
+        Self.examsDataFileURL(documentsDir: documentsDir)
+    }
+
+    private static func examsDataFileURL(documentsDir: URL) -> URL {
+        documentsDir.appendingPathComponent("exams_data.json")
+    }
+
+    private var examsFulltimeCacheURL: URL {
+        documentsDir.appendingPathComponent(Constants.examsFulltimeCacheFileName)
+    }
+
+    private var examsParttimeCacheURL: URL {
+        documentsDir.appendingPathComponent(Constants.examsParttimeCacheFileName)
     }
 
     private init(userDefaults: UserDefaults = .standard) {
@@ -198,7 +219,7 @@ public final class ScheduleRepository: ObservableObject {
             missingPublishedFlags[sem] = (userDefaults.object(forKey: Constants.prefSemesterPublishedPrefix + sem.rawValue) == nil)
         }
 
-        let loaded = await Task.detached(priority: .userInitiated) { () -> (bundles: [SemesterType: SemesterIndexBundle], newlyPublished: Set<SemesterType>) in
+        let loaded = await Task.detached(priority: .userInitiated) { () -> (bundles: [SemesterType: SemesterIndexBundle], newlyPublished: Set<SemesterType>, cachedExams: [ExamItem], examIndexes: (byGroup: [String: [ExamItem]], byTeacher: [String: [ExamItem]])) in
             Self.migrateLegacyCacheFiles(documentsDir: docsDir)
             var result: [SemesterType: SemesterIndexBundle] = [:]
             var toPublish = Set<SemesterType>()
@@ -247,7 +268,9 @@ public final class ScheduleRepository: ObservableObject {
                 )
             }
 
-            return (result, toPublish)
+            let cachedExams = Self.loadCachedExamsFromDisk(documentsDir: docsDir)
+            let examIndexes = Self.buildExamIndexes(from: cachedExams)
+            return (result, toPublish, cachedExams, examIndexes)
         }.value
 
         await MainActor.run {
@@ -269,6 +292,13 @@ public final class ScheduleRepository: ObservableObject {
 
             if didChange {
                 self.syncPublishedStateForActiveSemester()
+            }
+
+            if self.exams.isEmpty && !loaded.cachedExams.isEmpty {
+                self.exams = loaded.cachedExams
+                self.examsByGroup = loaded.examIndexes.byGroup
+                self.examsByTeacher = loaded.examIndexes.byTeacher
+                self.examsLastUpdated = self.userDefaults.object(forKey: Constants.prefExamsLastUpdated) as? Date
             }
         }
     }
@@ -315,6 +345,13 @@ public final class ScheduleRepository: ObservableObject {
         for semester in SemesterType.allCases where !(semesterItems[semester] ?? []).isEmpty {
             saveFastTargetCache(for: semester)
         }
+
+        let cachedExams = Self.loadCachedExamsFromDisk(documentsDir: documentsDir)
+        let examIndexes = Self.buildExamIndexes(from: cachedExams)
+        exams = cachedExams
+        examsByGroup = examIndexes.byGroup
+        examsByTeacher = examIndexes.byTeacher
+        examsLastUpdated = cachedExams.isEmpty ? nil : (userDefaults.object(forKey: Constants.prefExamsLastUpdated) as? Date)
     }
 
     private func migrateLegacyCacheIfNeeded() {
@@ -695,6 +732,142 @@ public final class ScheduleRepository: ObservableObject {
             try await NetworkService.shared.fetchTransfersFile(cacheURL: transfersCacheURL)
         } catch {
             print("Transfers fetch warning: \(error.localizedDescription)")
+        }
+
+        // 6. Download & parse session exams (non-fatal)
+        do {
+            try await refreshExams()
+        } catch {
+            print("Exams fetch warning: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Session Exams
+    private static func loadCachedExamsFromDisk(documentsDir: URL) -> [ExamItem] {
+        let url = examsDataFileURL(documentsDir: documentsDir)
+        guard FileManager.default.fileExists(atPath: url.path),
+              let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode([ExamItem].self, from: data) else {
+            return []
+        }
+        return decoded
+    }
+
+    private static func buildExamIndexes(from items: [ExamItem]) -> (byGroup: [String: [ExamItem]], byTeacher: [String: [ExamItem]]) {
+        var byGroup: [String: [ExamItem]] = [:]
+        var byTeacher: [String: [ExamItem]] = [:]
+        for exam in items {
+            if exam.source == ExamItem.sourceGroup {
+                let key = exam.groupName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if !key.isEmpty {
+                    byGroup[key, default: []].append(exam)
+                }
+            } else if exam.source == ExamItem.sourceTeacher {
+                let key = exam.teacherName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if !key.isEmpty {
+                    byTeacher[key, default: []].append(exam)
+                }
+            }
+        }
+        return (byGroup, byTeacher)
+    }
+
+    private static func deduplicateAndSortExams(_ items: [ExamItem]) -> [ExamItem] {
+        var seen = Set<String>()
+        var unique: [ExamItem] = []
+        for exam in items {
+            let key = "\(exam.date)|\(exam.lessonStart)|\(exam.lessonEnd)|\(exam.subjectName.lowercased())|\(exam.examType.lowercased())|\(exam.room.lowercased())"
+            if seen.insert(key).inserted {
+                unique.append(exam)
+            }
+        }
+        return unique.sorted { a, b in
+            if a.date != b.date { return a.date < b.date }
+            if a.lessonStart != b.lessonStart { return a.lessonStart < b.lessonStart }
+            if a.lessonEnd != b.lessonEnd { return a.lessonEnd < b.lessonEnd }
+            return a.subjectName.localizedCaseInsensitiveCompare(b.subjectName) == .orderedAscending
+        }
+    }
+
+    public func getExams(forGroup groupName: String) -> [ExamItem] {
+        let clean = groupName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !clean.isEmpty else { return [] }
+        var matched = examsByGroup[clean] ?? []
+        if let parent = ExamItem.extractParentGroup(groupName)?.lowercased() {
+            matched.append(contentsOf: examsByGroup[parent] ?? [])
+        }
+        return Self.deduplicateAndSortExams(matched)
+    }
+
+    public func getExams(forTeacher teacherName: String) -> [ExamItem] {
+        let clean = teacherName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !clean.isEmpty else { return [] }
+        if let indexed = examsByTeacher[clean], !indexed.isEmpty {
+            return Self.deduplicateAndSortExams(indexed)
+        }
+        let fallback = exams.filter {
+            $0.source == ExamItem.sourceTeacher && $0.teacherName.lowercased().contains(clean)
+        }
+        return Self.deduplicateAndSortExams(fallback)
+    }
+
+    public func getExams(for targetName: String, isGroup: Bool) -> [ExamItem] {
+        isGroup ? getExams(forGroup: targetName) : getExams(forTeacher: targetName)
+    }
+
+    public func replaceExams(_ newExams: [ExamItem], updatedAt: Date = Date()) {
+        let apply: () -> Void = {
+            let savedName = (self.userDefaults.string(forKey: Constants.prefSelectionName) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let savedIsGroup = (self.userDefaults.string(forKey: Constants.prefSelectionType) ?? "group") == "group"
+            let hadPrevious = !self.exams.isEmpty && !savedName.isEmpty
+            let oldSelection = hadPrevious ? self.getExams(for: savedName, isGroup: savedIsGroup) : []
+
+            let indexes = Self.buildExamIndexes(from: newExams)
+            self.exams = newExams
+            self.examsByGroup = indexes.byGroup
+            self.examsByTeacher = indexes.byTeacher
+            self.examsLastUpdated = updatedAt
+
+            if hadPrevious {
+                let newSelection = self.getExams(for: savedName, isGroup: savedIsGroup)
+                self.lastExamChanges = ExamDiffComputer.findExamChanges(oldExams: oldSelection, newExams: newSelection)
+            } else {
+                self.lastExamChanges = []
+            }
+
+            if let encoded = try? JSONEncoder().encode(newExams) {
+                try? encoded.write(to: self.examsDataFileURL, options: .atomic)
+            }
+            self.userDefaults.set(updatedAt, forKey: Constants.prefExamsLastUpdated)
+        }
+
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
+    }
+
+    public func refreshExams() async throws {
+        let fetched = await NetworkService.shared.fetchExamsFiles(
+            fulltimeCacheURL: examsFulltimeCacheURL,
+            parttimeCacheURL: examsParttimeCacheURL
+        )
+        guard fetched.fulltime != nil || fetched.parttime != nil else {
+            throw NSError(
+                domain: "ScheduleRepository",
+                code: -2,
+                userInfo: [NSLocalizedDescriptionKey: "Не удалось загрузить файлы расписания сессии с сайта"]
+            )
+        }
+
+        let parsed = try ExamParser.shared.parseAndMerge(
+            fulltimeURL: fetched.fulltime,
+            parttimeURL: fetched.parttime
+        )
+        await MainActor.run {
+            self.replaceExams(parsed, updatedAt: Date())
         }
     }
 
@@ -1230,12 +1403,16 @@ public final class ScheduleRepository: ObservableObject {
         }
         try? fm.removeItem(at: legacyCacheFileURL)
         try? fm.removeItem(at: legacyCachedXLSXURL)
+        try? fm.removeItem(at: examsDataFileURL)
+        try? fm.removeItem(at: examsFulltimeCacheURL)
+        try? fm.removeItem(at: examsParttimeCacheURL)
         try? fm.removeItem(at: notePhotosDir)
 
         userDefaults.removeObject(forKey: Constants.prefCustomEventsData)
         userDefaults.removeObject(forKey: "lesson_notes_list")
         userDefaults.removeObject(forKey: Constants.prefScheduleDiffData)
         userDefaults.removeObject(forKey: Constants.prefLastUpdated)
+        userDefaults.removeObject(forKey: Constants.prefExamsLastUpdated)
         userDefaults.removeObject(forKey: Constants.prefSemesterStart)
         userDefaults.removeObject(forKey: Constants.prefActiveSemester)
         userDefaults.removeObject(forKey: Constants.prefSubjectLinksJSON)
@@ -1245,6 +1422,11 @@ public final class ScheduleRepository: ObservableObject {
         pendingNotesCount = 0
         lastScheduleDiff = nil
         lastUpdated = nil
+        exams = []
+        examsLastUpdated = nil
+        lastExamChanges = []
+        examsByGroup = [:]
+        examsByTeacher = [:]
         activeSemester = SemesterManager.getCurrentWindowSemester()
         AttendanceManager.shared.invalidateCache()
 

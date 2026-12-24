@@ -14,6 +14,12 @@ public enum Constants {
     public static let scheduleCacheFileName = "schedule_cache.xlsx"
     public static let transfersCacheFileName = "transfers_cache.xlsx"
     public static let scheduleTTLHours = 12
+
+    public static let sessionPageURL = "https://www.rsatu.ru/students/raspisanie-sessii/"
+    public static let examsFulltimeFallbackURL = "https://www.rsatu.ru/upload/iblock/7a4/8jymdnyzi70m92sp5256krk9tk85rhmm/Raspisanie-osenney-sessii-2026_2027-uch.-g.-ot-17.12.2026.xlsx"
+    public static let examsParttimeFallbackURL = "https://www.rsatu.ru/upload/iblock/6f1/9mrcmmtbsw3nczdqqooio9rvgawhi3p5/Raspisanie-osenney-ekzamenatsionnoy-sessii-FZO-2026_2027-uch.-g.-ot-17.12.2026.xlsx"
+    public static let examsFulltimeCacheFileName = "exams_fulltime.xlsx"
+    public static let examsParttimeCacheFileName = "exams_parttime.xlsx"
     
     // MARK: - Lesson Types
     public static let lessonTypeLecture = "Л"
@@ -61,6 +67,14 @@ public enum Constants {
         let t = times[lessonNumber - 1]
         return "\(t.start)–\(t.end)"
     }
+
+    public static func getExamTimeRange(lessonStart: Int, lessonEnd: Int) -> String {
+        guard lessonStart >= 1 && lessonStart <= timesWeekend.count else { return "" }
+        let endSlot = lessonEnd < lessonStart ? lessonStart : min(lessonEnd, timesWeekend.count)
+        let start = (lessonStart == 1) ? "09:00" : timesWeekend[lessonStart - 1].start
+        let end = timesWeekend[endSlot - 1].end
+        return "\(start)–\(end)"
+    }
     
     // MARK: - UserDefaults Keys
     public static let prefSelectionType = "pref_selection_type"
@@ -93,9 +107,10 @@ public enum Constants {
     public static let prefLastUpdateCheck = "last_update_check"
     public static let prefSkippedUpdateTag = "skipped_update_tag"
     public static let prefViewMode = "schedule_view_mode"
+    public static let prefExamsLastUpdated = "pref_exams_last_updated"
 
     // MARK: - App Metadata & Background Tasks
-    public static let aboutVersion = "3.5"
+    public static let aboutVersion = "3.6"
     public static let githubReleasesURL = "https://github.com/Lowstil/xRSATUx-Schedule-iOS/releases"
     public static let githubLatestReleaseAPIURL = "https://api.github.com/repos/Lowstil/xRSATUx-Schedule-iOS/releases/latest"
     public static let bgAutoSyncTaskIdentifier = "com.university.schedule.autosync"

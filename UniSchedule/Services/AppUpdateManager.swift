@@ -184,9 +184,19 @@ public final class AutoSyncManager {
             do {
                 try await ScheduleRepository.shared.refreshSchedule()
                 UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Constants.prefLastAutoSync)
-                if let diff = await MainActor.run(body: { ScheduleRepository.shared.lastScheduleDiff }),
-                   !diff.isEmpty {
-                    postDiffNotification(diff: diff)
+                let (diff, examChanges, selectionName) = await MainActor.run {
+                    let repo = ScheduleRepository.shared
+                    let name = (UserDefaults.standard.string(forKey: Constants.prefSelectionName) ?? "")
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    return (repo.lastScheduleDiff, repo.lastExamChanges, name)
+                }
+                let targetName = (diff?.targetName).flatMap { $0.isEmpty ? nil : $0 } ?? selectionName
+                if let notification = ExamDiffComputer.formatNotificationBody(
+                    selectionName: targetName,
+                    scheduleDiff: diff,
+                    examChanges: examChanges
+                ) {
+                    postSyncNotification(title: notification.title, body: notification.body)
                 }
                 task.setTaskCompleted(success: true)
             } catch {
@@ -199,10 +209,10 @@ public final class AutoSyncManager {
     }
     #endif
 
-    private func postDiffNotification(diff: ScheduleDiffResult) {
+    private func postSyncNotification(title: String, body: String) {
         let content = UNMutableNotificationContent()
-        content.title = "Обновление расписания · \(diff.targetName)"
-        content.body = diff.summaryText
+        content.title = title
+        content.body = body
         content.sound = .default
 
         let request = UNNotificationRequest(
